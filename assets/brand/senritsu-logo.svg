@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="senritsuBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A162B"/>
+      <stop offset="55%" stop-color="#261A3E"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="senritsuAccent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF5E9C"/>
+      <stop offset="50%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="senritsuGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#FF5E9C" stop-opacity="0.1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle emblem base -->
+  <rect x="12" y="12" width="232" height="232" rx="56" fill="url(#senritsuBg)"/>
+  <rect x="14" y="14" width="228" height="228" rx="54" fill="none" stroke="url(#senritsuAccent)" stroke-width="3" stroke-opacity="0.65"/>
+
+  <!-- Subtle outer resonance ring -->
+  <circle cx="128" cy="128" r="82" fill="none" stroke="url(#senritsuGlow)" stroke-width="6"/>
+
+  <!-- Stylized 'S' Melody Wave (旋律 — Senritsu) -->
+  <path d="M 164 68 C 122 58, 86 76, 92 104 C 98 130, 160 124, 166 154 C 172 182, 132 198, 90 186"
+        fill="none"
+        stroke="url(#senritsuAccent)"
+        stroke-width="18"
+        stroke-linecap="round"/>
+
+  <!-- Harmonic Pulse Bars -->
+  <line x1="62" y1="104" x2="62" y2="152" stroke="#FF5E9C" stroke-width="10" stroke-linecap="round" opacity="0.9"/>
+  <line x1="194" y1="100" x2="194" y2="156" stroke="#38BDF8" stroke-width="10" stroke-linecap="round" opacity="0.9"/>
+
+  <!-- Central Star / Note Spark -->
+  <circle cx="164" cy="68" r="9" fill="#38BDF8"/>
+  <circle cx="90" cy="186" r="9" fill="#FF5E9C"/>
+</svg>

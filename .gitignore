@@ -1,0 +1,28 @@
+# Rust Cargo build & packaging outputs
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+
+# Generated release packages (keep source assets in installer/ & packaging/)
+/*.deb
+/*.rpm
+/*.tar.gz
+/*.exe
+/installer/*.exe
+
+# Local runtime secrets, cookies & session cache
+.env
+.env.*
+*.cookies
+*session*.json
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Runtime error reports
+**/rustypipe_reports/

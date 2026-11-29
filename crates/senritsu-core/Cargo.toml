@@ -1,0 +1,11 @@
+[package]
+name = "senritsu-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core domain models, config, i18n, anime theme system, and brand assets for Senritsu"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+directories.workspace = true

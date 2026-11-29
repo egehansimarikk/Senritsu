@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Senritsu
+GenericName=YouTube Music Player
+Comment=Native Rust YouTube Music desktop client (旋律)
+Exec=senritsu
+Icon=senritsu
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+Keywords=music;youtube;ytmusic;audio;senritsu;
+StartupWMClass=senritsu

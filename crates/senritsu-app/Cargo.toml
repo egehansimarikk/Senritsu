@@ -1,0 +1,58 @@
+[package]
+name = "senritsu-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Senritsu (旋律) native GPU-accelerated Rust UI application (zero embedded WebView)"
+
+[[bin]]
+name = "senritsu"
+path = "src/main.rs"
+
+[dependencies]
+senritsu-core.workspace = true
+senritsu-innertube.workspace = true
+# Strictly default-features = false: NO wry / tao / WebView linked into the main app!
+senritsu-auth-helper = { workspace = true, default-features = false }
+senritsu-audio.workspace = true
+senritsu-desktop.workspace = true
+iced.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+directories.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[package.metadata.deb]
+name = "senritsu"
+maintainer = "Egehan Şımarık <egehansimarikk@users.noreply.github.com>"
+copyright = "2026, Egehan Şımarık"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Senritsu (旋律) is a 100% native Rust cross-platform YouTube Music desktop client \
+with zero embedded WebView in the main UI, Symphonia + cpal audio playback, \
+10-band parametric EQ, and LRCLIB synced lyrics."""
+depends = "$auto"
+recommends = "yt-dlp"
+section = "sound"
+priority = "optional"
+assets = [
+    ["../../target/release/senritsu", "usr/bin/senritsu", "755"],
+    ["../../target/release/senritsu-auth", "usr/bin/senritsu-auth", "755"],
+    ["../../packaging/linux/senritsu.desktop", "usr/share/applications/senritsu.desktop", "644"],
+    ["../../packaging/linux/senritsu.png", "usr/share/icons/hicolor/256x256/apps/senritsu.png", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "senritsu"
+assets = [
+    { source = "../../target/release/senritsu", dest = "/usr/bin/senritsu", mode = "755" },
+    { source = "../../target/release/senritsu-auth", dest = "/usr/bin/senritsu-auth", mode = "755" },
+    { source = "../../packaging/linux/senritsu.desktop", dest = "/usr/share/applications/senritsu.desktop", mode = "644" },
+    { source = "../../packaging/linux/senritsu.png", dest = "/usr/share/icons/hicolor/256x256/apps/senritsu.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+alsa-lib = "*"

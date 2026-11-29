@@ -1,0 +1,26 @@
+[package]
+name = "senritsu-auth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Isolated one-shot YouTube Music login window binary (Linux WebKitGTK / Windows WebView2)"
+
+[[bin]]
+name = "senritsu-auth"
+path = "src/main.rs"
+
+[dependencies]
+senritsu-auth-helper.workspace = true
+senritsu-innertube.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk.workspace = true
+glib.workspace = true
+gio.workspace = true
+webkit2gtk.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tao.workspace = true
+wry.workspace = true

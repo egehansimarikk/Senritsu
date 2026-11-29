@@ -1,0 +1,12 @@
+[package]
+name = "senritsu-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cross-platform OS media controls (Linux MPRIS2 D-Bus / Windows SMTC) and Discord Rich Presence"
+
+[dependencies]
+senritsu-core.workspace = true
+souvlaki.workspace = true
+discord-rich-presence.workspace = true
+tracing.workspace = true

@@ -1,0 +1,273 @@
+name: Release Senritsu
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0). Leave empty to derive from Cargo.toml."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux:
+    name: Build Linux (.deb, .rpm, .tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/' || true)"
+            if [[ -z "${VER}" && -f crates/senritsu-app/Cargo.toml ]]; then
+              VER="$(grep -m1 '^version = ' crates/senritsu-app/Cargo.toml | sed -E 's/version = "(.*)"/\1/' || true)"
+            fi
+            if [[ -z "${VER}" ]]; then
+              echo "Error: Could not resolve version from Cargo.toml or crates/senritsu-app/Cargo.toml" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
+          fi
+          VERSION="${TAG#v}"
+          VERSION="${VERSION#V}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify Linux packaging assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in \
+            packaging/linux/senritsu.png \
+            packaging/linux/senritsu.desktop \
+            packaging/linux/install.sh \
+            packaging/linux/uninstall.sh; do
+            if [[ ! -f "${f}" ]]; then
+              echo "Error: Required packaging asset missing: ${f}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libasound2-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libdbus-1-dev \
+            rpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deb and cargo-generate-rpm
+        run: |
+          cargo install --locked cargo-deb
+          cargo install --locked cargo-generate-rpm
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Package .deb, .rpm, and portable .tar.gz
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
+
+          # 1. Debian / Ubuntu package (.deb)
+          cargo deb -p senritsu-app --no-build --output "dist/senritsu-${TAG}-linux-amd64.deb"
+
+          # 2. Fedora / RHEL / openSUSE package (.rpm)
+          cargo generate-rpm -p crates/senritsu-app -o "dist/senritsu-${TAG}-linux-x86_64.rpm"
+
+          # 3. Portable tarball with smart install.sh & uninstall.sh (.tar.gz)
+          STAGE="dist/senritsu-${TAG}-linux-x86_64"
+          mkdir -p "${STAGE}"
+          cp target/release/senritsu "${STAGE}/senritsu"
+          cp target/release/senritsu-auth "${STAGE}/senritsu-auth"
+          cp packaging/linux/senritsu.png "${STAGE}/senritsu.png"
+          cp packaging/linux/install.sh "${STAGE}/install.sh"
+          cp packaging/linux/uninstall.sh "${STAGE}/uninstall.sh"
+          cp LICENSE "${STAGE}/LICENSE"
+          chmod +x "${STAGE}/senritsu" "${STAGE}/senritsu-auth" "${STAGE}/install.sh" "${STAGE}/uninstall.sh"
+          tar -C dist -czf "dist/senritsu-${TAG}-linux-x86_64.tar.gz" "senritsu-${TAG}-linux-x86_64"
+          rm -rf "${STAGE}"
+
+          # Verify all 3 output archives exist
+          test -f "dist/senritsu-${TAG}-linux-amd64.deb"
+          test -f "dist/senritsu-${TAG}-linux-x86_64.rpm"
+          test -f "dist/senritsu-${TAG}-linux-x86_64.tar.gz"
+          ls -lh dist/
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.tar.gz
+
+  build-windows:
+    name: Build Windows (Inno Setup .exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version and tag
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } elseif ("${{ inputs.tag }}" -ne "") {
+            $tag = "${{ inputs.tag }}"
+          } else {
+            $match = Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1
+            if (-not $match -and (Test-Path crates\senritsu-app\Cargo.toml)) {
+              $match = Select-String -Path crates\senritsu-app\Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1
+            }
+            if (-not $match) {
+              throw "Could not resolve version from Cargo.toml or crates\senritsu-app\Cargo.toml"
+            }
+            $ver = $match.Matches.Groups[1].Value
+            $tag = "v$ver"
+          }
+          $version = $tag.TrimStart('v', 'V')
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+
+      - name: Verify Windows installer assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($f in @("installer\senritsu.iss", "installer\senritsu.ico", "installer\wizard-banner.bmp", "installer\wizard-small.bmp")) {
+            if (-not (Test-Path $f)) {
+              throw "Required installer asset missing: $f"
+            }
+          }
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $innoPath = "C:\Program Files (x86)\Inno Setup 6"
+            if (Test-Path "$innoPath\ISCC.exe") {
+              Add-Content -Path $env:GITHUB_PATH -Value $innoPath
+            } else {
+              choco install innosetup -y --no-progress
+              Add-Content -Path $env:GITHUB_PATH -Value $innoPath
+            }
+          }
+
+      - name: Build Windows Inno Setup Installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          iscc "/DAppVersion=$version" installer\senritsu.iss
+          $expectedExe = "dist\Senritsu-Setup-v$version-windows-x64.exe"
+          if (-not (Test-Path $expectedExe)) {
+            throw "Expected Windows installer was not produced: $expectedExe"
+          }
+          Get-ChildItem dist\
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist/Senritsu-Setup-*-windows-x64.exe
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-linux, build-windows]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/' || true)"
+            if [[ -z "${VER}" && -f crates/senritsu-app/Cargo.toml ]]; then
+              VER="$(grep -m1 '^version = ' crates/senritsu-app/Cargo.toml | sed -E 's/version = "(.*)"/\1/' || true)"
+            fi
+            if [[ -z "${VER}" ]]; then
+              echo "Error: Could not resolve version from Cargo.toml or crates/senritsu-app/Cargo.toml" >&2
+              exit 1
+            fi
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Senritsu ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            release-assets/*.deb
+            release-assets/*.rpm
+            release-assets/*.tar.gz
+            release-assets/Senritsu-Setup-*-windows-x64.exe

@@ -1,0 +1,16 @@
+[package]
+name = "senritsu-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native Rust audio decoding (symphonia), 10-band parametric EQ DSP, and cross-platform cpal output engine"
+
+[dependencies]
+senritsu-core.workspace = true
+symphonia.workspace = true
+cpal.workspace = true
+ringbuf.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
