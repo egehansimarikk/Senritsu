@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 pub const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/egehansimarikk/Senritsu/releases/latest";
@@ -449,7 +449,7 @@ pub fn install_and_restart(downloaded_path: &Path, kind: InstallKind) -> Result<
             return Ok(());
         }
 
-        warn!(path = %downloaded_path.display(), "Unsupported update package format");
+        tracing::warn!(path = %downloaded_path.display(), "Unsupported update package format");
         Err("Desteklenmeyen güncelleme paketi biçimi".to_string())
     }
 }
