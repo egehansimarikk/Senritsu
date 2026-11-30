@@ -234,6 +234,7 @@ pub enum Message {
     UpdateCheckCompleted(UpdateState),
     StartUpdateDownload,
     UpdateDownloadEvent(DownloadProgress),
+    UpdateInstallCompleted(Result<(), String>),
     DismissUpdateBanner,
     OpenSupportUrl,
 
@@ -2208,15 +2209,26 @@ impl SenritsuApp {
                         _ => String::new(),
                     };
                     self.update_state = UpdateState::Installing { version: ver };
-                    match updater::install_and_restart(&path, self.install_kind) {
-                        Ok(()) => iced::exit(),
-                        Err(err) => {
-                            self.update_state = UpdateState::Error(err);
-                            Task::none()
-                        }
-                    }
+                    let kind = self.install_kind;
+                    Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                updater::install_and_restart(&path, kind)
+                            })
+                            .await
+                            .map_err(|e| format!("Kurulum görevi başarısız oldu: {e}"))?
+                        },
+                        Message::UpdateInstallCompleted,
+                    )
                 }
                 DownloadProgress::Finished(Err(err)) => {
+                    self.update_state = UpdateState::Error(err);
+                    Task::none()
+                }
+            },
+            Message::UpdateInstallCompleted(res) => match res {
+                Ok(()) => iced::exit(),
+                Err(err) => {
                     self.update_state = UpdateState::Error(err);
                     Task::none()
                 }
