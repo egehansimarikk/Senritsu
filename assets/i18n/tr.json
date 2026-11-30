@@ -176,5 +176,18 @@
   "visualizer.off": "Kapalı",
   "visualizer.spectrum_bars": "Spektrum Çubukları",
   "visualizer.ambient_wave": "Ambiyans Dalgası",
-  "settings.lyrics_reading": "Şarkı sözlerinde okunuş (Romaji / Latin) göster"
+  "settings.lyrics_reading": "Şarkı sözlerinde okunuş (Romaji / Latin) göster",
+  "settings.section.ytdlp": "yt-dlp Durumu",
+  "settings.ytdlp.source_label": "Kaynak",
+  "settings.ytdlp.version_label": "Sürüm",
+  "settings.ytdlp.source.managed": "Uygulama Veri Dizini",
+  "settings.ytdlp.source.bundled": "Gömülü",
+  "settings.ytdlp.source.system": "Sistem PATH",
+  "settings.ytdlp.source.env": "Özel Yol",
+  "settings.ytdlp.source.not_found": "Bulunamadı",
+  "settings.ytdlp.checking": "Kontrol ediliyor...",
+  "settings.ytdlp.update_btn": "yt-dlp İndir / Güncelle",
+  "settings.ytdlp.updating": "yt-dlp indiriliyor...",
+  "settings.ytdlp.updated_notice": "yt-dlp başarıyla güncellendi",
+  "settings.ytdlp.hint": "Senritsu veri klasöründe otomatik yönetilir. Akış çözümleme hatası yaşarsanız buradan güncelleyebilirsiniz."
 }

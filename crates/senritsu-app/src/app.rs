@@ -19,7 +19,10 @@ use senritsu_core::{
 };
 use senritsu_desktop::{DiscordPresence, MediaCommand, MediaControlsBridge};
 use senritsu_innertube::client::MAX_CONTINUATION_PAGES;
-use senritsu_innertube::{AuthCookies, InnerTubeClient};
+use senritsu_innertube::{
+    AuthCookies, InnerTubeClient, YtDlpSource, YtDlpStatus, detect_ytdlp_status,
+    download_or_update_ytdlp,
+};
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -241,6 +244,11 @@ pub enum Message {
     // Deferred Windows SMTC initialization via real Win32 HWND after window creation
     WindowOpened(iced::window::Id),
     WindowHwndResolved(Option<isize>),
+
+    // Cross-platform yt-dlp manager (startup auto-download & Settings manual update)
+    YtDlpStatusLoaded(YtDlpStatus),
+    UpdateYtDlp,
+    YtDlpUpdateCompleted(Result<YtDlpStatus, String>),
 }
 
 #[derive(Clone)]
@@ -348,6 +356,9 @@ pub struct SenritsuApp {
     pub install_kind: InstallKind,
     pub update_state: UpdateState,
     pub update_banner_dismissed: bool,
+    pub ytdlp_status: Option<YtDlpStatus>,
+    pub ytdlp_updating: bool,
+    pub ytdlp_error: Option<String>,
     pub innertube: InnerTubeClient,
     pub audio: AudioEngine,
     pub media_controls: MediaControlsBridge,
@@ -478,6 +489,9 @@ impl SenritsuApp {
             install_kind,
             update_state: UpdateState::Checking,
             update_banner_dismissed: false,
+            ytdlp_status: None,
+            ytdlp_updating: false,
+            ytdlp_error: None,
             innertube: innertube.clone(),
             audio,
             media_controls,
@@ -498,6 +512,7 @@ impl SenritsuApp {
                 },
                 Message::UpdateCheckCompleted,
             ),
+            Task::perform(detect_ytdlp_status(), Message::YtDlpStatusLoaded),
             Task::perform(
                 async move {
                     client_home
@@ -1946,6 +1961,45 @@ impl SenritsuApp {
                     );
                 }
                 Task::none()
+            }
+            Message::YtDlpStatusLoaded(status) => {
+                let missing = status.source == YtDlpSource::NotFound;
+                self.ytdlp_status = Some(status);
+                if missing && !self.ytdlp_updating {
+                    info!("yt-dlp not found; starting automatic background download");
+                    self.ytdlp_updating = true;
+                    self.ytdlp_error = None;
+                    return Task::perform(download_or_update_ytdlp(), Message::YtDlpUpdateCompleted);
+                }
+                Task::none()
+            }
+            Message::UpdateYtDlp => {
+                if self.ytdlp_updating {
+                    return Task::none();
+                }
+                self.ytdlp_updating = true;
+                self.ytdlp_error = None;
+                Task::perform(download_or_update_ytdlp(), Message::YtDlpUpdateCompleted)
+            }
+            Message::YtDlpUpdateCompleted(res) => {
+                self.ytdlp_updating = false;
+                match res {
+                    Ok(status) => {
+                        let ver_str = status.version.as_deref().unwrap_or("OK").to_string();
+                        self.ytdlp_status = Some(status);
+                        self.ytdlp_error = None;
+                        self.innertube.clear_stream_cache();
+                        self.show_toast(format!(
+                            "{} ({ver_str})",
+                            self.i18n.t("settings.ytdlp.updated_notice")
+                        ))
+                    }
+                    Err(err) => {
+                        warn!(%err, "yt-dlp download/update failed");
+                        self.ytdlp_error = Some(err);
+                        Task::none()
+                    }
+                }
             }
 
             // One-Shot Isolated Login WebView Flow

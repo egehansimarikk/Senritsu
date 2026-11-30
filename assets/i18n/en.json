@@ -176,5 +176,18 @@
   "visualizer.off": "Off",
   "visualizer.spectrum_bars": "Spectrum Bars",
   "visualizer.ambient_wave": "Ambient Wave",
-  "settings.lyrics_reading": "Show Romaji / Latin reading in lyrics"
+  "settings.lyrics_reading": "Show Romaji / Latin reading in lyrics",
+  "settings.section.ytdlp": "yt-dlp Stream Engine",
+  "settings.ytdlp.source_label": "Source",
+  "settings.ytdlp.version_label": "Version",
+  "settings.ytdlp.source.managed": "App Data Directory",
+  "settings.ytdlp.source.bundled": "Bundled",
+  "settings.ytdlp.source.system": "System PATH",
+  "settings.ytdlp.source.env": "Custom Path",
+  "settings.ytdlp.source.not_found": "Not Found",
+  "settings.ytdlp.checking": "Checking...",
+  "settings.ytdlp.update_btn": "Download / Update yt-dlp",
+  "settings.ytdlp.updating": "Updating yt-dlp...",
+  "settings.ytdlp.updated_notice": "yt-dlp updated successfully",
+  "settings.ytdlp.hint": "Managed automatically in Senritsu's data directory. Update if YouTube Music streams fail to resolve."
 }

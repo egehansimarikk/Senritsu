@@ -101,6 +101,28 @@ impl AppConfig {
         ProjectDirs::from("io", "senritsu", "Senritsu").map(|dirs| dirs.config_dir().to_path_buf())
     }
 
+    pub fn data_dir() -> Option<PathBuf> {
+        ProjectDirs::from("io", "senritsu", "Senritsu")
+            .map(|dirs| dirs.data_local_dir().to_path_buf())
+    }
+
+    /// Managed per-user binary directory:
+    /// - Windows: `%LOCALAPPDATA%\senritsu\Senritsu\data\bin`
+    /// - Linux: `~/.local/share/senritsu/bin`
+    pub fn managed_bin_dir() -> Option<PathBuf> {
+        Self::data_dir().map(|dir| dir.join("bin"))
+    }
+
+    /// Path to the app-managed `yt-dlp` binary inside `managed_bin_dir()`.
+    pub fn managed_ytdlp_path() -> Option<PathBuf> {
+        let bin_name = if cfg!(windows) {
+            "yt-dlp.exe"
+        } else {
+            "yt-dlp"
+        };
+        Self::managed_bin_dir().map(|dir| dir.join(bin_name))
+    }
+
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.json"))
     }

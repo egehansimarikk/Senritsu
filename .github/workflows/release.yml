@@ -185,6 +185,17 @@ jobs:
       - name: Build release binaries
         run: cargo build --workspace --release
 
+      - name: Download bundled yt-dlp.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ytDlpDest = "target\release\yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $ytDlpDest
+          if (-not (Test-Path $ytDlpDest) -or (Get-Item $ytDlpDest).Length -lt 1000000) {
+            throw "Failed to download valid bundled yt-dlp.exe to $ytDlpDest"
+          }
+          Get-Item $ytDlpDest
+
       - name: Ensure Inno Setup is available
         shell: pwsh
         run: |

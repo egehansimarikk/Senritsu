@@ -2,7 +2,7 @@ use crate::auth::AuthCookies;
 use crate::client::InnerTubeError;
 use crate::stream::classify_stream_tier;
 use senritsu_core::{
-    AccountSubscription, AudioQuality, AudioStream, PremiumMode, QualityFallbackReason,
+    AccountSubscription, AppConfig, AudioQuality, AudioStream, PremiumMode, QualityFallbackReason,
     StreamFallbackCandidate, StreamTier,
 };
 use serde_json::Value;
@@ -28,40 +28,94 @@ pub const fn ytdlp_binary_name() -> &'static str {
     }
 }
 
-/// Locates the `yt-dlp` binary across `SENRITSU_YTDLP_PATH`, the app's own executable directory,
-/// `PATH`, and common user/system bin directories.
-pub fn find_ytdlp_binary() -> Option<PathBuf> {
+/// Where the active `yt-dlp` binary was resolved from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YtDlpSource {
+    EnvOverride,
+    ManagedDataDir,
+    Bundled,
+    SystemPath,
+    NotFound,
+}
+
+impl YtDlpSource {
+    pub const fn i18n_key(self) -> &'static str {
+        match self {
+            YtDlpSource::EnvOverride => "settings.ytdlp.source.env",
+            YtDlpSource::ManagedDataDir => "settings.ytdlp.source.managed",
+            YtDlpSource::Bundled => "settings.ytdlp.source.bundled",
+            YtDlpSource::SystemPath => "settings.ytdlp.source.system",
+            YtDlpSource::NotFound => "settings.ytdlp.source.not_found",
+        }
+    }
+}
+
+/// Snapshot of the currently active `yt-dlp` binary, its origin, and its reported version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YtDlpStatus {
+    pub source: YtDlpSource,
+    pub path: Option<PathBuf>,
+    pub version: Option<String>,
+}
+
+/// Locates the `yt-dlp` binary along with its origin, following priority order:
+/// 1. `SENRITSU_YTDLP_PATH` override (if set and exists)
+/// 2. Managed app data directory (`bin/yt-dlp` or `bin/yt-dlp.exe`)
+/// 3. Bundled binary next to the running executable
+/// 4. System `PATH` (and standard Unix user/system bin dirs)
+pub fn find_ytdlp_with_source() -> (YtDlpSource, Option<PathBuf>) {
     if let Some(custom) = std::env::var_os("SENRITSU_YTDLP_PATH") {
         let p = PathBuf::from(custom);
         if p.is_file() {
-            return Some(p);
+            return (YtDlpSource::EnvOverride, Some(p));
         }
     }
 
+    let managed_path = AppConfig::managed_ytdlp_path();
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     let path_env = std::env::var_os("PATH");
-    find_ytdlp_with_inputs(ytdlp_binary_name(), exe_dir.as_deref(), path_env.as_ref())
+    find_ytdlp_with_inputs(
+        ytdlp_binary_name(),
+        managed_path.as_deref(),
+        exe_dir.as_deref(),
+        path_env.as_ref(),
+    )
+}
+
+/// Locates the `yt-dlp` binary path using `find_ytdlp_with_source()`.
+pub fn find_ytdlp_binary() -> Option<PathBuf> {
+    find_ytdlp_with_source().1
 }
 
 fn find_ytdlp_with_inputs(
     bin_name: &str,
+    managed_path: Option<&Path>,
     exe_dir: Option<&Path>,
     path_env: Option<&OsString>,
-) -> Option<PathBuf> {
+) -> (YtDlpSource, Option<PathBuf>) {
+    // 1. Managed app data directory (`bin/yt-dlp(.exe)`)
+    if let Some(managed) = managed_path
+        && managed.is_file()
+    {
+        return (YtDlpSource::ManagedDataDir, Some(managed.to_path_buf()));
+    }
+
+    // 2. Bundled next to the running executable
     if let Some(dir) = exe_dir {
         let candidate = dir.join(bin_name);
         if candidate.is_file() {
-            return Some(candidate);
+            return (YtDlpSource::Bundled, Some(candidate));
         }
     }
 
+    // 3. System PATH
     if let Some(paths) = path_env {
         for dir in std::env::split_paths(paths) {
             let candidate = dir.join(bin_name);
             if candidate.is_file() {
-                return Some(candidate);
+                return (YtDlpSource::SystemPath, Some(candidate));
             }
         }
     }
@@ -71,18 +125,159 @@ fn find_ytdlp_with_inputs(
         if let Some(home) = std::env::var_os("HOME") {
             let local_bin = PathBuf::from(home).join(".local/bin").join(bin_name);
             if local_bin.is_file() {
-                return Some(local_bin);
+                return (YtDlpSource::SystemPath, Some(local_bin));
             }
         }
         for sys_dir in ["/usr/local/bin", "/usr/bin"] {
             let candidate = Path::new(sys_dir).join(bin_name);
             if candidate.is_file() {
-                return Some(candidate);
+                return (YtDlpSource::SystemPath, Some(candidate));
             }
         }
     }
 
-    None
+    (YtDlpSource::NotFound, None)
+}
+
+/// Returns the official GitHub Releases download URL for the current OS and CPU architecture.
+pub fn ytdlp_download_url() -> &'static str {
+    ytdlp_download_url_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn ytdlp_download_url_for(os: &str, arch: &str) -> &'static str {
+    match (os, arch) {
+        ("windows", _) => "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+        ("linux", "aarch64") => {
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64"
+        }
+        ("linux", "x86_64") => {
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
+        }
+        _ => "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
+    }
+}
+
+/// Detects the active `yt-dlp` source, path, and version (`yt-dlp --version`).
+pub async fn detect_ytdlp_status() -> YtDlpStatus {
+    let (source, path) = find_ytdlp_with_source();
+    let version = if let Some(ref bin) = path {
+        query_ytdlp_version(bin).await
+    } else {
+        None
+    };
+
+    YtDlpStatus {
+        source,
+        path,
+        version,
+    }
+}
+
+async fn query_ytdlp_version(bin: &Path) -> Option<String> {
+    let mut cmd = Command::new(bin);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .arg("--version");
+
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let output = tokio::time::timeout(Duration::from_secs(6), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if ver.is_empty() { None } else { Some(ver) }
+}
+
+/// Downloads or updates the official `yt-dlp` binary into the app's managed `bin/` directory.
+/// Writes atomically via a `.tmp` file, applies `0o755` permissions on Unix, and returns the
+/// refreshed `YtDlpStatus`.
+pub async fn download_or_update_ytdlp() -> Result<YtDlpStatus, String> {
+    let target_path = AppConfig::managed_ytdlp_path()
+        .ok_or_else(|| "Uygulama veri dizini çözümlenemedi".to_string())?;
+    let bin_dir = target_path
+        .parent()
+        .ok_or_else(|| "yt-dlp hedef klasörü geçersiz".to_string())?;
+
+    tokio::fs::create_dir_all(bin_dir)
+        .await
+        .map_err(|e| format!("bin klasörü oluşturulamadı: {e}"))?;
+
+    let url = ytdlp_download_url();
+    info!(%url, dest = %target_path.display(), "Downloading latest yt-dlp binary");
+
+    let client = reqwest::Client::builder()
+        .user_agent("Senritsu-YtDlp-Manager")
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(|e| format!("HTTP istemcisi oluşturulamadı: {e}"))?;
+
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("yt-dlp indirilemedi: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub HTTP {}", resp.status().as_u16()));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("yt-dlp verisi okunamadı: {e}"))?;
+
+    // Official yt-dlp standalone binaries are well over 1 MB; reject tiny HTML/error responses.
+    if bytes.len() < 512 * 1024 {
+        return Err(format!(
+            "İndirilen yt-dlp dosyası beklenenden küçük ({} bayt)",
+            bytes.len()
+        ));
+    }
+
+    let tmp_path = target_path.with_extension("tmp");
+    tokio::fs::write(&tmp_path, &bytes)
+        .await
+        .map_err(|e| format!("Geçici yt-dlp dosyası yazılamadı: {e}"))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::Permissions::from_mode(0o755);
+        tokio::fs::set_permissions(&tmp_path, perms)
+            .await
+            .map_err(|e| format!("yt-dlp çalıştırma izni ayarlanamadı: {e}"))?;
+    }
+
+    // On Windows, `rename` can fail if the destination already exists; replace cleanly.
+    if let Err(rename_err) = tokio::fs::rename(&tmp_path, &target_path).await {
+        if target_path.exists() {
+            let _ = tokio::fs::remove_file(&target_path).await;
+            tokio::fs::rename(&tmp_path, &target_path)
+                .await
+                .map_err(|e| format!("yt-dlp dosyası güncellenemedi: {e}"))?;
+        } else {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(format!("yt-dlp dosyası taşınamadı: {rename_err}"));
+        }
+    }
+
+    let status = detect_ytdlp_status().await;
+    info!(
+        source = ?status.source,
+        version = ?status.version,
+        "Managed yt-dlp binary ready"
+    );
+    Ok(status)
 }
 
 /// Builds an augmented `PATH` string ensuring `/usr/local/bin` and `~/.deno/bin` are included
@@ -742,5 +937,65 @@ mod tests {
             ]
         });
         assert!(!ytdlp_json_has_premium_format(&standard_only));
+    }
+
+    #[test]
+    fn resolves_ytdlp_with_managed_bundled_system_priority_and_urls() {
+        let base = std::env::temp_dir().join(format!(
+            "senritsu-ytdlp-resolve-test-{}",
+            std::process::id()
+        ));
+        let managed_dir = base.join("data/bin");
+        let exe_dir = base.join("app");
+        let path_dir = base.join("sys");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&managed_dir).unwrap();
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::create_dir_all(&path_dir).unwrap();
+
+        let managed = managed_dir.join("yt-dlp.exe");
+        let bundled = exe_dir.join("yt-dlp.exe");
+        let system = path_dir.join("yt-dlp.exe");
+        let path_env = OsString::from(path_dir.as_os_str());
+
+        // 1. Only system PATH exists
+        fs::write(&system, b"sys").unwrap();
+        let (src, found) = find_ytdlp_with_inputs(
+            "yt-dlp.exe",
+            Some(&managed),
+            Some(&exe_dir),
+            Some(&path_env),
+        );
+        assert_eq!(src, YtDlpSource::SystemPath);
+        assert_eq!(found.as_deref(), Some(system.as_path()));
+
+        // 2. Bundled next to senritsu.exe outranks PATH
+        fs::write(&bundled, b"bundled").unwrap();
+        let (src, found) = find_ytdlp_with_inputs(
+            "yt-dlp.exe",
+            Some(&managed),
+            Some(&exe_dir),
+            Some(&path_env),
+        );
+        assert_eq!(src, YtDlpSource::Bundled);
+        assert_eq!(found.as_deref(), Some(bundled.as_path()));
+
+        // 3. Managed app data dir outranks both bundled and PATH
+        fs::write(&managed, b"managed").unwrap();
+        let (src, found) = find_ytdlp_with_inputs(
+            "yt-dlp.exe",
+            Some(&managed),
+            Some(&exe_dir),
+            Some(&path_env),
+        );
+        assert_eq!(src, YtDlpSource::ManagedDataDir);
+        assert_eq!(found.as_deref(), Some(managed.as_path()));
+
+        // Verify platform download URLs
+        assert!(ytdlp_download_url_for("windows", "x86_64").ends_with("/yt-dlp.exe"));
+        assert!(ytdlp_download_url_for("linux", "x86_64").ends_with("/yt-dlp_linux"));
+        assert!(ytdlp_download_url_for("linux", "aarch64").ends_with("/yt-dlp_linux_aarch64"));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -176,5 +176,18 @@
   "visualizer.off": "オフ",
   "visualizer.spectrum_bars": "スペクトラムバー",
   "visualizer.ambient_wave": "アンビエントウェーブ",
-  "settings.lyrics_reading": "歌詞に読み仮名（ローマ字 / ラテン文字）を表示"
+  "settings.lyrics_reading": "歌詞に読み仮名（ローマ字 / ラテン文字）を表示",
+  "settings.section.ytdlp": "yt-dlp ステータス",
+  "settings.ytdlp.source_label": "取得元",
+  "settings.ytdlp.version_label": "バージョン",
+  "settings.ytdlp.source.managed": "アプリデータ領域",
+  "settings.ytdlp.source.bundled": "バンドル済み",
+  "settings.ytdlp.source.system": "システム PATH",
+  "settings.ytdlp.source.env": "カスタムパス",
+  "settings.ytdlp.source.not_found": "未検出",
+  "settings.ytdlp.checking": "確認中...",
+  "settings.ytdlp.update_btn": "yt-dlp をダウンロード / 更新",
+  "settings.ytdlp.updating": "yt-dlp を更新中...",
+  "settings.ytdlp.updated_notice": "yt-dlp を更新しました",
+  "settings.ytdlp.hint": "Senritsu のデータディレクトリで自動管理されます。ストリーム解析に失敗する場合は更新してください。"
 }

@@ -393,9 +393,88 @@ fn view_audio<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Me
     ]
     .spacing(12);
 
+    let ytdlp_source_label = match &app.ytdlp_status {
+        Some(status) => app.i18n.t(status.source.i18n_key()),
+        None => app.i18n.t("settings.ytdlp.checking"),
+    };
+    let ytdlp_version_label = app
+        .ytdlp_status
+        .as_ref()
+        .and_then(|s| s.version.as_deref())
+        .unwrap_or("—");
+
+    let ytdlp_btn: Element<'a, Message> = if app.ytdlp_updating {
+        button(text(app.i18n.t("settings.ytdlp.updating")).size(12))
+            .padding([8, 14])
+            .style(style::pill_button(palette, false))
+            .into()
+    } else {
+        button(
+            row![
+                icon(Icon::Download, 14.0, Color::WHITE),
+                text(app.i18n.t("settings.ytdlp.update_btn")).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([8, 14])
+        .style(style::primary_button(palette))
+        .on_press(Message::UpdateYtDlp)
+        .into()
+    };
+
+    let mut ytdlp_content = column![
+        row![
+            column![
+                row![
+                    text(format!("{}:", app.i18n.t("settings.ytdlp.source_label")))
+                        .size(12)
+                        .color(style::rgb(palette.text_secondary)),
+                    container(
+                        text(ytdlp_source_label)
+                            .size(11)
+                            .color(style::rgb(palette.accent)),
+                    )
+                    .padding([2, 8])
+                    .style(style::accent_badge(palette)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    text(format!("{}:", app.i18n.t("settings.ytdlp.version_label")))
+                        .size(12)
+                        .color(style::rgb(palette.text_secondary)),
+                    text(ytdlp_version_label)
+                        .size(12)
+                        .color(style::rgb(palette.text_primary)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(6)
+            .width(Length::Fill),
+            ytdlp_btn,
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+        text(app.i18n.t("settings.ytdlp.hint"))
+            .size(11)
+            .color(style::rgb(palette.text_secondary)),
+    ]
+    .spacing(10);
+
+    if let Some(err) = &app.ytdlp_error {
+        ytdlp_content = ytdlp_content.push(
+            text(format!("{}: {err}", app.i18n.t("status.error_prefix")))
+                .size(11)
+                .color(style::rgb(palette.accent)),
+        );
+    }
+
     column![
         settings_card(app.i18n.t("settings.section.audio"), quality_content, palette),
         settings_card(app.i18n.t("settings.section.output"), output_content, palette),
+        settings_card(app.i18n.t("settings.section.ytdlp"), ytdlp_content, palette),
         settings_card(
             app.i18n.t("settings.section.integrations"),
             integrations_content,

@@ -141,11 +141,7 @@ impl ProgressiveHttpSource {
         let bg_shared = Arc::clone(&shared);
         if let Some(video_id) = spec.url.strip_prefix(YTDLP_PIPE_PREFIX).map(str::to_string) {
             let ytdlp_bin = if spec.user_agent.is_empty() {
-                if cfg!(windows) {
-                    "yt-dlp.exe".to_string()
-                } else {
-                    "yt-dlp".to_string()
-                }
+                resolve_fallback_ytdlp_bin()
             } else {
                 spec.user_agent.clone()
             };
@@ -356,6 +352,29 @@ fn is_rejected_media_content_type(headers: &reqwest::header::HeaderMap) -> bool 
             let lower = ct.to_ascii_lowercase();
             lower.starts_with("text/") || lower.starts_with("application/json")
         })
+}
+
+/// Resolves the fallback `yt-dlp` executable path following priority order:
+/// 1. App-managed data directory (`bin/yt-dlp` or `bin/yt-dlp.exe`)
+/// 2. Bundled binary next to the running executable
+/// 3. System `PATH`
+fn resolve_fallback_ytdlp_bin() -> String {
+    if let Some(managed) = senritsu_core::AppConfig::managed_ytdlp_path().filter(|p| p.is_file()) {
+        return managed.to_string_lossy().into_owned();
+    }
+    let bin_name = if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    };
+    if let Some(bundled) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join(bin_name)))
+        .filter(|p| p.is_file())
+    {
+        return bundled.to_string_lossy().into_owned();
+    }
+    bin_name.to_string()
 }
 
 /// Fallback audio downloader that pipes `yt-dlp -f <format> -o -` stdout directly into

@@ -10,6 +10,7 @@
 #define AppURL "https://github.com/egehansimarikk/Senritsu"
 #define AppExeName "senritsu.exe"
 #define AuthExeName "senritsu-auth.exe"
+#define YtDlpExeName "yt-dlp.exe"
 
 [Setup]
 AppId={{8F6C2B9A-7E14-4C6D-9B01-5E8E7A2D4F11}
@@ -78,8 +79,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\target\release\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\{#AuthExeName}"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\target\release\{#YtDlpExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "senritsu.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[UninstallDelete]
+Type: files; Name: "{app}\{#YtDlpExeName}"
+Type: dirifempty; Name: "{app}"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\senritsu.ico"; Comment: "{cm:AppDescription}"
