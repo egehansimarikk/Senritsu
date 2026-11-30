@@ -189,5 +189,8 @@
   "settings.ytdlp.update_btn": "Download / Update yt-dlp",
   "settings.ytdlp.updating": "Updating yt-dlp...",
   "settings.ytdlp.updated_notice": "yt-dlp updated successfully",
-  "settings.ytdlp.hint": "Managed automatically in Senritsu's data directory. Update if YouTube Music streams fail to resolve."
+  "settings.ytdlp.hint": "Managed automatically in Senritsu's data directory. Update if YouTube Music streams fail to resolve.",
+  "home.ytdlp_missing.title": "yt-dlp Not Found — Audio Playback Disabled",
+  "home.ytdlp_missing.desc": "yt-dlp is required to resolve YouTube Music audio streams. Click below to download it automatically into Senritsu's data folder.",
+  "home.ytdlp_missing.download_btn": "Download yt-dlp"
 }

@@ -189,5 +189,8 @@
   "settings.ytdlp.update_btn": "yt-dlp をダウンロード / 更新",
   "settings.ytdlp.updating": "yt-dlp を更新中...",
   "settings.ytdlp.updated_notice": "yt-dlp を更新しました",
-  "settings.ytdlp.hint": "Senritsu のデータディレクトリで自動管理されます。ストリーム解析に失敗する場合は更新してください。"
+  "settings.ytdlp.hint": "Senritsu のデータディレクトリで自動管理されます。ストリーム解析に失敗する場合は更新してください。",
+  "home.ytdlp_missing.title": "yt-dlp が見つかりません — 音声再生が無効です",
+  "home.ytdlp_missing.desc": "YouTube Music の音声ストリームを再生するには yt-dlp が必要です。下のボタンから Senritsu のデータフォルダへ自動ダウンロードできます。",
+  "home.ytdlp_missing.download_btn": "yt-dlp をダウンロード"
 }

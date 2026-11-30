@@ -1,10 +1,11 @@
-use crate::app::{Message, SenritsuApp};
+use crate::app::{Message, SenritsuApp, SettingsTab};
 use crate::cover_cache::{CoverCache, cover_thumbnail};
 use crate::icons::{Icon, icon};
 use crate::style;
 use iced::widget::{Id, button, column, container, row, scrollable, space, text};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Background, Border, Color, Element, Length};
 use senritsu_core::{ThemePalette, Track};
+use senritsu_innertube::YtDlpSource;
 use std::sync::Arc;
 
 pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Message> {
@@ -45,7 +46,112 @@ pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Mess
     .padding(22)
     .style(style::glass_panel(palette, 20.0));
 
-    let mut sections_col = column![hero].spacing(20);
+    let mut sections_col = column![].spacing(20);
+
+    let ytdlp_missing = app
+        .ytdlp_status
+        .as_ref()
+        .is_some_and(|s| s.source == YtDlpSource::NotFound);
+
+    if ytdlp_missing {
+        let warn_amber = Color::from_rgb8(245, 166, 35);
+        let mut msg_col = column![
+            text(app.i18n.t("home.ytdlp_missing.title"))
+                .size(15)
+                .color(style::rgb(palette.text_primary)),
+            text(app.i18n.t("home.ytdlp_missing.desc"))
+                .size(12)
+                .color(style::rgb(palette.text_secondary)),
+        ]
+        .spacing(4)
+        .width(Length::Fill);
+
+        if let Some(err) = &app.ytdlp_error {
+            msg_col = msg_col.push(
+                text(format!("{}: {err}", app.i18n.t("status.error_prefix")))
+                    .size(11)
+                    .color(warn_amber),
+            );
+        }
+
+        let download_btn: Element<'a, Message> = if app.ytdlp_updating {
+            button(text(app.i18n.t("settings.ytdlp.updating")).size(12))
+                .padding([9, 14])
+                .style(style::pill_button(palette, false))
+                .into()
+        } else {
+            button(
+                row![
+                    icon(Icon::Download, 14.0, Color::WHITE),
+                    text(app.i18n.t("home.ytdlp_missing.download_btn")).size(12),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .padding([9, 16])
+            .style(style::primary_button(palette))
+            .on_press(Message::UpdateYtDlp)
+            .into()
+        };
+
+        let settings_btn = button(
+            row![
+                icon(Icon::Settings, 14.0, style::rgb(palette.text_secondary)),
+                text(app.i18n.t("nav.settings")).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([9, 14])
+        .style(style::pill_button(palette, false))
+        .on_press(Message::OpenSettingsTab(SettingsTab::Audio));
+
+        let warning_banner = container(
+            row![
+                container(icon(Icon::AlertTriangle, 20.0, warn_amber))
+                    .padding(10)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(Color {
+                            a: 0.16,
+                            ..warn_amber
+                        })),
+                        border: Border {
+                            radius: 12.0.into(),
+                            color: Color {
+                                a: 0.35,
+                                ..warn_amber
+                            },
+                            width: 1.0,
+                        },
+                        ..Default::default()
+                    }),
+                msg_col,
+                row![download_btn, settings_btn]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            ]
+            .spacing(14)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([16, 20])
+        .style(move |_| container::Style {
+            background: Some(Background::Color(style::rgba(palette.surface_elevated, 0.92))),
+            border: Border {
+                radius: 16.0.into(),
+                color: Color {
+                    a: 0.55,
+                    ..warn_amber
+                },
+                width: 1.25,
+            },
+            ..Default::default()
+        });
+
+        sections_col = sections_col.push(warning_banner);
+    }
+
+    sections_col = sections_col.push(hero);
 
     let current_id = app
         .playback

@@ -80,6 +80,7 @@ pub enum Message {
     NavigateBack,
     SelectLibraryTab(LibraryTab),
     OpenSettings,
+    OpenSettingsTab(SettingsTab),
     CloseSettings,
     SelectSettingsTab(SettingsTab),
     DismissBanner,
@@ -738,6 +739,13 @@ impl SenritsuApp {
                         Message::SubscriptionDetected,
                     );
                 }
+                Task::none()
+            }
+            Message::OpenSettingsTab(tab) => {
+                self.settings_tab = tab;
+                self.output_devices = list_output_devices();
+                self.settings_open = true;
+                self.sync_subscription_from_innertube();
                 Task::none()
             }
             Message::CloseSettings => {

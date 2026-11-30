@@ -189,5 +189,8 @@
   "settings.ytdlp.update_btn": "yt-dlp İndir / Güncelle",
   "settings.ytdlp.updating": "yt-dlp indiriliyor...",
   "settings.ytdlp.updated_notice": "yt-dlp başarıyla güncellendi",
-  "settings.ytdlp.hint": "Senritsu veri klasöründe otomatik yönetilir. Akış çözümleme hatası yaşarsanız buradan güncelleyebilirsiniz."
+  "settings.ytdlp.hint": "Senritsu veri klasöründe otomatik yönetilir. Akış çözümleme hatası yaşarsanız buradan güncelleyebilirsiniz.",
+  "home.ytdlp_missing.title": "yt-dlp Bulunamadı — Ses Akışı Devre Dışı",
+  "home.ytdlp_missing.desc": "Şarkı oynatabilmek için yt-dlp gereklidir. Tek tıkla doğrudan Senritsu uygulama klasörüne indirebilirsiniz.",
+  "home.ytdlp_missing.download_btn": "yt-dlp İndir"
 }
