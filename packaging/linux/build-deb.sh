@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.1.0"
+VERSION="0.1.1"
 ARCH="${ARCH:-amd64}"
 PKG_NAME="senritsu_${VERSION}_${ARCH}"
 STAGE_DIR="target/packaging/deb/${PKG_NAME}"

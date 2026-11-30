@@ -1,8 +1,8 @@
 ; Senritsu (旋律) — Modern Multi-Language Windows Installer (Inno Setup 6)
-; Build in CI: iscc /DAppVersion=0.1.0 installer\senritsu.iss
+; Build in CI: iscc /DAppVersion=0.1.1 installer\senritsu.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 
 #define AppName "Senritsu"

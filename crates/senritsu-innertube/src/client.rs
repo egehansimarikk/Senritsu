@@ -741,7 +741,14 @@ impl InnerTubeClient {
             .http
             .get(get_url)
             .timeout(Duration::from_secs(6))
-            .header(USER_AGENT, "Senritsu/0.1.0 (Native YouTube Music Client)");
+            .header(
+                USER_AGENT,
+                concat!(
+                    "Senritsu/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (Native YouTube Music Client)"
+                ),
+            );
         if let Ok(resp) = req.send().await
             && resp.status().is_success()
             && let Ok(val) = resp.json::<Value>().await
@@ -764,7 +771,14 @@ impl InnerTubeClient {
             .http
             .get(search_url)
             .timeout(Duration::from_secs(6))
-            .header(USER_AGENT, "Senritsu/0.1.0 (Native YouTube Music Client)")
+            .header(
+                USER_AGENT,
+                concat!(
+                    "Senritsu/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (Native YouTube Music Client)"
+                ),
+            )
             .send()
             .await
             .ok()?;
