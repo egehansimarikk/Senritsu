@@ -162,6 +162,14 @@ Senritsu/
 
 ---
 
+## Destek / Sponsorluk
+
+**Senritsu (旋律)** projesini severek kullanıyor ve geliştirilmesine katkıda bulunmak istiyorsanız Kreosus üzerinden destek olabilirsiniz:
+
+[![Support on Kreosus](https://img.shields.io/badge/Support%20on-Kreosus-ff424d?style=for-the-badge&logo=ko-fi&logoColor=white)](https://kreosus.com/egehansimarikk)
+
+---
+
 ## Katkıda Bulunma ve Lisans
 
 Hata bildirimleri, öneriler ve pull request'ler memnuniyetle karşılanır. PR açmadan önce test ve clippy kontrollerini çalıştırabilirsiniz:

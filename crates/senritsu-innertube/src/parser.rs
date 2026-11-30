@@ -1264,10 +1264,7 @@ pub fn parse_lyrics(root: &Value) -> Option<Lyrics> {
     let source = section.get("footer").and_then(extract_text);
     let lines = body
         .lines()
-        .map(|l| LyricLine {
-            start_ms: None,
-            text: l.to_string(),
-        })
+        .map(|l| LyricLine::new(None, l))
         .collect();
 
     Some(Lyrics {
@@ -1309,10 +1306,7 @@ pub fn parse_lrc_lyrics(lrc: &str, source: Option<String>) -> Option<Lyrics> {
             continue;
         }
         for ms in timestamps {
-            lines.push(LyricLine {
-                start_ms: Some(ms),
-                text: text.clone(),
-            });
+            lines.push(LyricLine::new(Some(ms), text.clone()));
         }
     }
 

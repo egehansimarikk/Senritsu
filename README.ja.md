@@ -164,6 +164,14 @@ Senritsu/
 
 ---
 
+## サポート / スポンサー
+
+**Senritsu (旋律)** を気に入っていただけたら、Kreosus を通じて継続的な開発を支援していただけます：
+
+[![Support on Kreosus](https://img.shields.io/badge/Support%20on-Kreosus-ff424d?style=for-the-badge&logo=ko-fi&logoColor=white)](https://kreosus.com/egehansimarikk)
+
+---
+
 ## コントリビューション＆ライセンス
 
 バグ報告、機能提案、プルリクエストを歓迎します。PR を作成する前に以下のチェックを実行してください：

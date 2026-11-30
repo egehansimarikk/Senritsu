@@ -8,9 +8,74 @@ mod views;
 use app::SenritsuApp;
 use iced::{Size, window};
 use senritsu_core::brand;
+use std::backtrace::Backtrace;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tracing_subscriber::EnvFilter;
 
+fn crash_log_path() -> PathBuf {
+    if let Some(dirs) = directories::ProjectDirs::from("io", "senritsu", "Senritsu") {
+        let dir = dirs.data_local_dir().to_path_buf();
+        let _ = fs::create_dir_all(&dir);
+        dir.join("crash.log")
+    } else {
+        std::env::temp_dir().join("senritsu-crash.log")
+    }
+}
+
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let thread = std::thread::current();
+        let thread_name = thread.name().unwrap_or("<unnamed>");
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+            .unwrap_or_else(|| "<unknown>".to_string());
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "<non-string panic payload>".to_string()
+        };
+        let backtrace = Backtrace::force_capture();
+
+        let path = crash_log_path();
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(
+                file,
+                "================================================================\n\
+                 Senritsu v{} ({}/{}) | unix_ts={}\n\
+                 Thread: {}\n\
+                 Location: {}\n\
+                 Panic: {}\n\
+                 Backtrace:\n{}\n",
+                brand::APP_VERSION,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                timestamp,
+                thread_name,
+                location,
+                payload,
+                backtrace,
+            );
+            let _ = file.flush();
+        }
+
+        default_hook(info);
+    }));
+}
+
 fn main() -> iced::Result {
+    install_panic_hook();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),

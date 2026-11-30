@@ -1,5 +1,5 @@
 use crate::i18n::Language;
-use crate::models::{AudioQuality, PremiumMode};
+use crate::models::{AudioQuality, PlaybackEffect, PremiumMode, VisualizerMode};
 use crate::theme::ThemeId;
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
@@ -48,12 +48,20 @@ impl EqSettings {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub language: Language,
     pub theme: ThemeId,
     pub adaptive_album_accent: bool,
     pub anime_atmosphere_enabled: bool,
+    #[serde(default)]
+    pub visualizer_mode: VisualizerMode,
+    #[serde(default = "default_true")]
+    pub show_lyrics_reading: bool,
     pub volume: f32,
     #[serde(default)]
     pub audio_quality: AudioQuality,
@@ -61,6 +69,8 @@ pub struct AppConfig {
     pub premium_mode: PremiumMode,
     pub output_device: Option<String>,
     pub eq: EqSettings,
+    #[serde(default)]
+    pub playback_effect: PlaybackEffect,
     pub discord_rpc_enabled: bool,
     pub media_controls_enabled: bool,
 }
@@ -72,11 +82,14 @@ impl Default for AppConfig {
             theme: ThemeId::SakuraMidnight,
             adaptive_album_accent: true,
             anime_atmosphere_enabled: true,
+            visualizer_mode: VisualizerMode::SpectrumBars,
+            show_lyrics_reading: true,
             volume: 0.85,
             audio_quality: AudioQuality::Medium,
             premium_mode: PremiumMode::Auto,
             output_device: None,
             eq: EqSettings::default(),
+            playback_effect: PlaybackEffect::Normal,
             discord_rpc_enabled: true,
             media_controls_enabled: true,
         }
@@ -151,5 +164,6 @@ mod tests {
         let parsed: AppConfig = serde_json::from_str(legacy).expect("legacy config");
         assert_eq!(parsed.audio_quality, AudioQuality::High);
         assert_eq!(parsed.premium_mode, PremiumMode::Auto);
+        assert!(parsed.show_lyrics_reading);
     }
 }

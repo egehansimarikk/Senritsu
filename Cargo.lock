@@ -5289,7 +5289,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "senritsu-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "iced",
@@ -5308,7 +5308,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-audio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "reqwest",
@@ -5322,7 +5322,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gio",
  "glib",
@@ -5338,7 +5338,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-auth-helper"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "senritsu-innertube",
@@ -5350,7 +5350,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "serde",
@@ -5359,7 +5359,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "discord-rich-presence",
  "senritsu-core",
@@ -5369,7 +5369,7 @@ dependencies = [
 
 [[package]]
 name = "senritsu-innertube"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "reqwest",

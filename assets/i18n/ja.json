@@ -163,5 +163,18 @@
   "updater.status.up_to_date": "Senritsu は最新バージョンです",
   "updater.status.available": "新しいバージョンがあります",
   "updater.status.downloading": "アップデートをダウンロード中",
-  "updater.status.installing": "インストーラーを起動中..."
+  "updater.status.installing": "インストーラーを起動中...",
+  "support.section_title": "Senritsu を支援する",
+  "support.description": "Senritsu を気に入っていただけたら、Kreosus でオープンソース開発を支援していただけます。",
+  "support.button": "Kreosus で支援する",
+  "settings.section.effects_dsp": "再生エフェクト (DSP)",
+  "effect.subtitle": "リアルタイム速度・ピッチ＆ステレオリバーブ",
+  "effect.normal": "ノーマル",
+  "effect.nightcore": "ナイトコア (1.20x)",
+  "effect.slowed_reverb": "スロー＋リバーブ (0.84x)",
+  "settings.visualizer_mode": "オーディオビジュアライザー",
+  "visualizer.off": "オフ",
+  "visualizer.spectrum_bars": "スペクトラムバー",
+  "visualizer.ambient_wave": "アンビエントウェーブ",
+  "settings.lyrics_reading": "歌詞に読み仮名（ローマ字 / ラテン文字）を表示"
 }

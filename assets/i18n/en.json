@@ -163,5 +163,18 @@
   "updater.status.up_to_date": "Senritsu is up to date",
   "updater.status.available": "New version available",
   "updater.status.downloading": "Downloading update",
-  "updater.status.installing": "Launching installer..."
+  "updater.status.installing": "Launching installer...",
+  "support.section_title": "Support Senritsu",
+  "support.description": "Enjoying Senritsu? Support ongoing open-source development on Kreosus.",
+  "support.button": "Support on Kreosus",
+  "settings.section.effects_dsp": "Playback Effects (DSP)",
+  "effect.subtitle": "Real-time pitch, speed & stereo room reverb",
+  "effect.normal": "Normal",
+  "effect.nightcore": "Nightcore (1.20x)",
+  "effect.slowed_reverb": "Slowed + Reverb (0.84x)",
+  "settings.visualizer_mode": "Audio Visualizer",
+  "visualizer.off": "Off",
+  "visualizer.spectrum_bars": "Spectrum Bars",
+  "visualizer.ambient_wave": "Ambient Wave",
+  "settings.lyrics_reading": "Show Romaji / Latin reading in lyrics"
 }

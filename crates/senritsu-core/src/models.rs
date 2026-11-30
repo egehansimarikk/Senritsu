@@ -202,6 +202,21 @@ pub struct LibraryData {
 pub struct LyricLine {
     pub start_ms: Option<u64>,
     pub text: String,
+    /// Optional automatic Latin transliteration / Hepburn Romaji reading for non-Latin lyrics.
+    #[serde(default)]
+    pub reading: Option<String>,
+}
+
+impl LyricLine {
+    pub fn new(start_ms: Option<u64>, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let reading = crate::transliterate::transliterate_line(&text);
+        Self {
+            start_ms,
+            text,
+            reading,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,6 +246,93 @@ impl AudioQuality {
             AudioQuality::Low => "settings.quality.low",
             AudioQuality::Medium => "settings.quality.medium",
             AudioQuality::High => "settings.quality.high",
+        }
+    }
+}
+
+/// Real-time pure-Rust stereo playback DSP effect modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum PlaybackEffect {
+    #[default]
+    Normal,
+    Nightcore,
+    SlowedReverb,
+}
+
+impl PlaybackEffect {
+    pub const ALL: [PlaybackEffect; 3] = [
+        PlaybackEffect::Normal,
+        PlaybackEffect::Nightcore,
+        PlaybackEffect::SlowedReverb,
+    ];
+
+    /// Target playback speed & pitch multiplier.
+    pub const fn speed_ratio(self) -> f64 {
+        match self {
+            PlaybackEffect::Normal => 1.0,
+            PlaybackEffect::Nightcore => 1.20,
+            PlaybackEffect::SlowedReverb => 0.84,
+        }
+    }
+
+    /// Target stereo room reverb wet mix (`0.0` = bypassed).
+    pub const fn reverb_wet(self) -> f32 {
+        match self {
+            PlaybackEffect::Normal | PlaybackEffect::Nightcore => 0.0,
+            PlaybackEffect::SlowedReverb => 0.34,
+        }
+    }
+
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            PlaybackEffect::Normal => 0,
+            PlaybackEffect::Nightcore => 1,
+            PlaybackEffect::SlowedReverb => 2,
+        }
+    }
+
+    pub const fn from_u8(value: u8) -> Self {
+        match value {
+            1 => PlaybackEffect::Nightcore,
+            2 => PlaybackEffect::SlowedReverb,
+            _ => PlaybackEffect::Normal,
+        }
+    }
+
+    pub const fn i18n_key(self) -> &'static str {
+        match self {
+            PlaybackEffect::Normal => "effect.normal",
+            PlaybackEffect::Nightcore => "effect.nightcore",
+            PlaybackEffect::SlowedReverb => "effect.slowed_reverb",
+        }
+    }
+}
+
+/// Real-time GPU-accelerated audio visualizer style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum VisualizerMode {
+    Off,
+    #[default]
+    SpectrumBars,
+    AmbientWave,
+}
+
+impl VisualizerMode {
+    pub const ALL: [VisualizerMode; 3] = [
+        VisualizerMode::Off,
+        VisualizerMode::SpectrumBars,
+        VisualizerMode::AmbientWave,
+    ];
+
+    pub const fn is_enabled(self) -> bool {
+        !matches!(self, VisualizerMode::Off)
+    }
+
+    pub const fn i18n_key(self) -> &'static str {
+        match self {
+            VisualizerMode::Off => "visualizer.off",
+            VisualizerMode::SpectrumBars => "visualizer.spectrum_bars",
+            VisualizerMode::AmbientWave => "visualizer.ambient_wave",
         }
     }
 }

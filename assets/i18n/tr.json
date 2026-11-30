@@ -163,5 +163,18 @@
   "updater.status.up_to_date": "Senritsu en güncel sürümde",
   "updater.status.available": "Yeni sürüm mevcut",
   "updater.status.downloading": "Güncelleme indiriliyor",
-  "updater.status.installing": "Kurulum başlatılıyor..."
+  "updater.status.installing": "Kurulum başlatılıyor...",
+  "support.section_title": "Projeyi Destekle",
+  "support.description": "Senritsu'yu severek kullanıyorsanız açık kaynak geliştirilmesine Kreosus üzerinden destek olabilirsiniz.",
+  "support.button": "Kreosus'ta Destekle",
+  "settings.section.effects_dsp": "Oynatma Efektleri (DSP)",
+  "effect.subtitle": "Gerçek zamanlı hız, perde ve stereo oda yankısı",
+  "effect.normal": "Normal",
+  "effect.nightcore": "Nightcore (1.20x)",
+  "effect.slowed_reverb": "Slowed + Reverb (0.84x)",
+  "settings.visualizer_mode": "Ses Görselleştirici",
+  "visualizer.off": "Kapalı",
+  "visualizer.spectrum_bars": "Spektrum Çubukları",
+  "visualizer.ambient_wave": "Ambiyans Dalgası",
+  "settings.lyrics_reading": "Şarkı sözlerinde okunuş (Romaji / Latin) göster"
 }

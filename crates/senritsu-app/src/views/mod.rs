@@ -9,3 +9,4 @@ pub mod playlist_modals;
 pub mod search;
 pub mod settings;
 pub mod sidebar;
+pub mod visualizer;

@@ -1,12 +1,13 @@
 use crate::decoder::StreamDecoder;
-use crate::dsp::DspPipeline;
+use crate::dsp::{DspPipeline, StereoResampler};
 use crate::output::resolve_output_device;
 use crate::stream_source::{HttpStreamSpec, INITIAL_PREBUFFER_BYTES, ProgressiveHttpSource};
+use crate::visualizer::{SpectrumAnalyzer, VISUALIZER_BANDS, VisualizerBuffer};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use ringbuf::HeapRb;
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
-use senritsu_core::EqSettings;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use senritsu_core::{EqSettings, PlaybackEffect};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -72,6 +73,7 @@ pub struct AudioClock {
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
     rms_bits: Arc<AtomicU32>,
+    visualizer: Arc<VisualizerBuffer>,
     status_version: Arc<AtomicU64>,
 }
 
@@ -90,6 +92,12 @@ impl AudioClock {
 
     pub fn rms_level(&self) -> f32 {
         f32::from_bits(self.rms_bits.load(Ordering::Relaxed))
+    }
+
+    /// Reads the latest 32-band logarithmic spectrum (`[0.0..=1.0]`) without locking.
+    #[inline]
+    pub fn read_spectrum(&self, out: &mut [f32; VISUALIZER_BANDS]) {
+        self.visualizer.read_bands(out);
     }
 
     /// Monotonically incremented whenever `EngineStatus`, `generation`, or `active_candidate` changes.
@@ -114,6 +122,8 @@ pub struct AudioEngine {
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
     rms_bits: Arc<AtomicU32>,
+    effect_atomic: Arc<AtomicU8>,
+    visualizer: Arc<VisualizerBuffer>,
     status: Arc<Mutex<EngineStatus>>,
     status_version: Arc<AtomicU64>,
     generation_counter: Arc<AtomicU64>,
@@ -127,6 +137,8 @@ impl AudioEngine {
     pub fn spawn(
         initial_volume: f32,
         initial_eq: EqSettings,
+        initial_effect: PlaybackEffect,
+        initial_visualizer_enabled: bool,
         initial_device: Option<String>,
     ) -> Self {
         let (tx, rx) = mpsc::channel::<EngineCommand>();
@@ -134,6 +146,9 @@ impl AudioEngine {
         let position_ms = Arc::new(AtomicU64::new(0));
         let duration_ms = Arc::new(AtomicU64::new(0));
         let rms_bits = Arc::new(AtomicU32::new(0));
+        let effect_atomic = Arc::new(AtomicU8::new(initial_effect.to_u8()));
+        let dsp_reset_atomic = Arc::new(AtomicBool::new(false));
+        let visualizer = Arc::new(VisualizerBuffer::new(initial_visualizer_enabled));
         let status = Arc::new(Mutex::new(EngineStatus::Idle));
         let status_version = Arc::new(AtomicU64::new(0));
         let generation_counter = Arc::new(AtomicU64::new(0));
@@ -146,6 +161,9 @@ impl AudioEngine {
         let pos_c = Arc::clone(&position_ms);
         let dur_c = Arc::clone(&duration_ms);
         let rms_c = Arc::clone(&rms_bits);
+        let eff_c = Arc::clone(&effect_atomic);
+        let rst_c = Arc::clone(&dsp_reset_atomic);
+        let vis_c = Arc::clone(&visualizer);
         let status_c = Arc::clone(&status);
         let ver_c = Arc::clone(&status_version);
         let gen_c = Arc::clone(&active_generation);
@@ -164,6 +182,9 @@ impl AudioEngine {
                     pos_c,
                     dur_c,
                     rms_c,
+                    eff_c,
+                    rst_c,
+                    vis_c,
                     status_c,
                     ver_c,
                     gen_c,
@@ -179,6 +200,8 @@ impl AudioEngine {
             position_ms,
             duration_ms,
             rms_bits,
+            effect_atomic,
+            visualizer,
             status,
             status_version,
             generation_counter,
@@ -196,6 +219,7 @@ impl AudioEngine {
             position_ms: Arc::clone(&self.position_ms),
             duration_ms: Arc::clone(&self.duration_ms),
             rms_bits: Arc::clone(&self.rms_bits),
+            visualizer: Arc::clone(&self.visualizer),
             status_version: Arc::clone(&self.status_version),
         }
     }
@@ -299,6 +323,16 @@ impl AudioEngine {
 
     pub fn set_eq(&self, eq: EqSettings) {
         let _ = self.tx.send(EngineCommand::SetEq(eq));
+    }
+
+    /// Lock-free instant playback DSP effect switch (`Normal`, `Nightcore`, `SlowedReverb`).
+    pub fn set_effect(&self, effect: PlaybackEffect) {
+        self.effect_atomic.store(effect.to_u8(), Ordering::Relaxed);
+    }
+
+    /// Enables or disables real-time FFT spectrum analysis (zero CPU overhead when disabled).
+    pub fn set_visualizer_enabled(&self, enabled: bool) {
+        self.visualizer.set_enabled(enabled);
     }
 
     pub fn set_output_device(&self, device_name: Option<String>) {
@@ -449,6 +483,9 @@ fn run_audio_worker(
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
     rms_bits: Arc<AtomicU32>,
+    effect_atomic: Arc<AtomicU8>,
+    dsp_reset_atomic: Arc<AtomicBool>,
+    visualizer: Arc<VisualizerBuffer>,
     status: Arc<Mutex<EngineStatus>>,
     status_version: Arc<AtomicU64>,
     active_generation: Arc<AtomicU64>,
@@ -536,6 +573,9 @@ fn run_audio_worker(
                         Arc::clone(&is_playing),
                         Arc::clone(&dsp),
                         Arc::clone(&rms_bits),
+                        Arc::clone(&effect_atomic),
+                        Arc::clone(&dsp_reset_atomic),
+                        Arc::clone(&visualizer),
                     ) {
                         Ok((stream, prod, actual_rate)) => {
                             output_sample_rate = actual_rate;
@@ -609,6 +649,7 @@ fn run_audio_worker(
                         pending_pcm.clear();
                         pending_offset = 0;
                         decoder_eof = false;
+                        dsp_reset_atomic.store(true, Ordering::Release);
                         frames_written = (secs.max(0.0) * output_sample_rate as f64) as u64;
                         position_ms.store((secs.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
                     }
@@ -639,6 +680,9 @@ fn run_audio_worker(
                             Arc::clone(&is_playing),
                             Arc::clone(dsp),
                             Arc::clone(&rms_bits),
+                            Arc::clone(&effect_atomic),
+                            Arc::clone(&dsp_reset_atomic),
+                            Arc::clone(&visualizer),
                         )
                     {
                         output_sample_rate = actual_rate;
@@ -749,12 +793,16 @@ pub fn resample_stereo_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Ve
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_cpal_stream(
     preferred_device: Option<&str>,
     target_sample_rate: u32,
     is_playing: Arc<AtomicBool>,
     dsp: Arc<Mutex<DspPipeline>>,
     rms_bits: Arc<AtomicU32>,
+    effect_atomic: Arc<AtomicU8>,
+    dsp_reset_atomic: Arc<AtomicBool>,
+    visualizer: Arc<VisualizerBuffer>,
 ) -> Result<(cpal::Stream, ringbuf::HeapProd<f32>, u32), String> {
     let device = resolve_output_device(preferred_device)
         .ok_or_else(|| "Ses çıkış cihazı bulunamadı".to_string())?;
@@ -790,6 +838,8 @@ fn open_cpal_stream(
     let rb = HeapRb::<f32>::new(actual_rate as usize * 4);
     let (prod, mut cons) = rb.split();
     let channels = build_cfg.channels as usize;
+    let mut resampler = StereoResampler::new();
+    let mut analyzer = SpectrumAnalyzer::new(actual_rate as f32);
 
     let stream = device
         .build_output_stream(
@@ -798,27 +848,53 @@ fn open_cpal_stream(
                 if !is_playing.load(Ordering::Relaxed) {
                     data.fill(0.0);
                     rms_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+                    if visualizer.is_enabled() {
+                        visualizer.decay_idle(0.86);
+                    }
                     return;
                 }
 
-                if channels == 2 {
-                    let read = cons.pop_slice(data);
-                    if read < data.len() {
-                        data[read..].fill(0.0);
-                    }
+                if dsp_reset_atomic.swap(false, Ordering::AcqRel) {
+                    resampler.reset();
+                    analyzer.reset();
                     if let Ok(mut guard) = dsp.try_lock() {
-                        guard.process_interleaved(data);
+                        guard.reset_state();
+                    }
+                }
+
+                let effect = PlaybackEffect::from_u8(effect_atomic.load(Ordering::Relaxed));
+
+                if channels == 2 {
+                    // Signal chain: Resampling (Nightcore 1.20x / Slowed 0.84x / Normal 1.0x)
+                    // -> 10-Band Parametric EQ -> Stereo Room Reverb -> Master Volume -> Limiter
+                    // -> Lock-Free 32-Band FFT Spectrum Analyzer
+                    resampler.process_pull(data, effect.speed_ratio(), || {
+                        let l = cons.try_pop()?;
+                        let r = cons.try_pop().unwrap_or(l);
+                        Some((l, r))
+                    });
+                    if let Ok(mut guard) = dsp.try_lock() {
+                        guard.process_interleaved_with_effect(data, effect);
                         rms_bits.store(guard.rms_level().to_bits(), Ordering::Relaxed);
                     }
+                    analyzer.push_interleaved(data, &visualizer);
                 } else {
+                    let mut stereo = [0.0_f32; 2];
                     for frame in data.chunks_mut(channels) {
-                        let l = cons.try_pop().unwrap_or(0.0);
-                        let r = cons.try_pop().unwrap_or(l);
+                        resampler.process_pull(&mut stereo, effect.speed_ratio(), || {
+                            let l = cons.try_pop()?;
+                            let r = cons.try_pop().unwrap_or(l);
+                            Some((l, r))
+                        });
+                        if let Ok(mut guard) = dsp.try_lock() {
+                            guard.process_interleaved_with_effect(&mut stereo, effect);
+                        }
+                        analyzer.push_interleaved(&stereo, &visualizer);
                         if let Some(ch0) = frame.first_mut() {
-                            *ch0 = l;
+                            *ch0 = stereo[0];
                         }
                         if let Some(ch1) = frame.get_mut(1) {
-                            *ch1 = r;
+                            *ch1 = stereo[1];
                         }
                         for extra in frame.iter_mut().skip(2) {
                             *extra = 0.0;

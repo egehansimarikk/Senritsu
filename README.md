@@ -162,6 +162,14 @@ Senritsu/
 
 ---
 
+## Support / Sponsor
+
+If you enjoy using **Senritsu (旋律)** and want to support its ongoing development, you can sponsor the project on Kreosus:
+
+[![Support on Kreosus](https://img.shields.io/badge/Support%20on-Kreosus-ff424d?style=for-the-badge&logo=ko-fi&logoColor=white)](https://kreosus.com/egehansimarikk)
+
+---
+
 ## Contributing & License
 
 Contributions, bug reports, and pull requests are welcome! Before opening a PR, please ensure:

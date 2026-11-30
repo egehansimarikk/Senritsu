@@ -8,8 +8,8 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, ContentFit, Element, Length};
 use senritsu_core::{
-    AccountSubscription, AudioQuality, AuthState, Language, PremiumMode, ThemeId, ThemePalette,
-    brand,
+    AccountSubscription, AudioQuality, AuthState, Language, PlaybackEffect, PremiumMode, ThemeId,
+    ThemePalette, VisualizerMode, brand,
 };
 
 pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Message> {
@@ -205,6 +205,22 @@ fn view_appearance<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'
         }
     }
 
+    let mut vis_row = row![].spacing(8);
+    for mode in VisualizerMode::ALL {
+        let selected = app.config.visualizer_mode == mode;
+        vis_row = vis_row.push(
+            button(
+                text(app.i18n.t(mode.i18n_key()))
+                    .size(12)
+                    .align_x(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([8, 12])
+            .style(style::pill_button(palette, selected))
+            .on_press(Message::SetVisualizerMode(mode)),
+        );
+    }
+
     let effects_col = column![
         row![
             text(app.i18n.t("settings.adaptive_accent"))
@@ -223,6 +239,23 @@ fn view_appearance<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'
             toggler(app.config.anime_atmosphere_enabled).on_toggle(Message::ToggleAnimeAtmosphere),
         ]
         .align_y(Alignment::Center),
+        rule::horizontal(1),
+        row![
+            text(app.i18n.t("settings.lyrics_reading"))
+                .size(13)
+                .color(style::rgb(palette.text_primary))
+                .width(Length::Fill),
+            toggler(app.config.show_lyrics_reading).on_toggle(Message::ToggleLyricsReading),
+        ]
+        .align_y(Alignment::Center),
+        rule::horizontal(1),
+        column![
+            text(app.i18n.t("settings.visualizer_mode"))
+                .size(13)
+                .color(style::rgb(palette.text_primary)),
+            vis_row,
+        ]
+        .spacing(8),
     ]
     .spacing(12);
 
@@ -374,6 +407,31 @@ fn view_audio<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Me
 }
 
 fn view_equalizer<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Message> {
+    // Compact 3-way segmented pill selector for real-time Playback DSP Effects
+    let mut effect_pills = row![].spacing(8);
+    for effect in PlaybackEffect::ALL {
+        let selected = app.config.playback_effect == effect;
+        effect_pills = effect_pills.push(
+            button(
+                text(app.i18n.t(effect.i18n_key()))
+                    .size(12)
+                    .align_x(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([9, 12])
+            .style(style::pill_button(palette, selected))
+            .on_press(Message::SetPlaybackEffect(effect)),
+        );
+    }
+
+    let effects_dsp_col = column![
+        text(app.i18n.t("effect.subtitle"))
+            .size(12)
+            .color(style::rgb(palette.text_secondary)),
+        effect_pills,
+    ]
+    .spacing(10);
+
     let controls_row = row![
         text(app.i18n.t("settings.eq_enabled"))
             .size(13)
@@ -418,6 +476,11 @@ fn view_equalizer<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a
     }
 
     column![
+        settings_card(
+            app.i18n.t("settings.section.effects_dsp"),
+            effects_dsp_col,
+            palette,
+        ),
         settings_card(app.i18n.t("settings.section.eq_status"), controls_row, palette),
         settings_card(app.i18n.t("settings.section.eq_bands"), eq_bands_col, palette),
     ]
@@ -730,6 +793,26 @@ fn view_account<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, 
         );
     }
 
+    let support_content = row![
+        text(app.i18n.t("support.description"))
+            .size(12)
+            .color(style::rgb(palette.text_secondary))
+            .width(Length::Fill),
+        button(
+            row![
+                icon(Icon::HeartFilled, 14.0, Color::WHITE),
+                text(app.i18n.t("support.button")).size(12),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center),
+        )
+        .padding([8, 16])
+        .style(style::primary_button(palette))
+        .on_press(Message::OpenSupportUrl),
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center);
+
     let about_content = row![
         svg(svg::Handle::from_memory(brand::LOGO_SVG_BYTES))
             .width(56)
@@ -755,6 +838,7 @@ fn view_account<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, 
     column![
         settings_card(app.i18n.t("settings.section.account"), account_content, palette),
         settings_card(app.i18n.t("updater.section_title"), updates_col, palette),
+        settings_card(app.i18n.t("support.section_title"), support_content, palette),
         settings_card(app.i18n.t("settings.section.about"), about_content, palette),
     ]
     .spacing(14)

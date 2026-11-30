@@ -2,13 +2,14 @@ use crate::app::{Message, SenritsuApp};
 use crate::cover_cache::cover_thumbnail;
 use crate::icons::{Icon, icon};
 use crate::style;
+use crate::views::visualizer::AudioVisualizer;
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Text};
-use iced::widget::{button, canvas as canvas_widget, column, container, row, slider, text};
+use iced::widget::{button, canvas as canvas_widget, column, container, row, slider, stack, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use senritsu_audio::AudioClock;
 use senritsu_core::models::format_seconds;
-use senritsu_core::{AudioQuality, RepeatMode, StreamTier, ThemePalette};
+use senritsu_core::{AudioQuality, RepeatMode, StreamTier, ThemePalette, VisualizerMode};
 
 pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Message> {
     let (title, artist, art_color) = match &app.playback.current_track {
@@ -210,15 +211,41 @@ pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Mess
     .align_x(Alignment::End)
     .width(Length::FillPortion(3));
 
-    container(
+    const PLAYER_BAR_HEIGHT: f32 = 96.0;
+
+    let foreground_row = container(
         row![track_meta, center_transport, right_controls]
             .spacing(16)
             .align_y(Alignment::Center),
     )
     .width(Length::Fill)
-    .padding([12, 18])
-    .style(style::glass_panel(palette, 20.0))
-    .into()
+    .height(Length::Fixed(PLAYER_BAR_HEIGHT))
+    .center_y(Length::Fixed(PLAYER_BAR_HEIGHT))
+    .padding([10, 18]);
+
+    let body: Element<'a, Message> = if app.config.visualizer_mode != VisualizerMode::Off {
+        let vis_layer = canvas_widget(AudioVisualizer {
+            mode: app.config.visualizer_mode,
+            palette,
+            clock: app.audio.clock(),
+            prominent: false,
+        })
+        .width(Length::Fill)
+        .height(Length::Fixed(PLAYER_BAR_HEIGHT));
+
+        stack![vis_layer, foreground_row]
+            .width(Length::Fill)
+            .height(Length::Fixed(PLAYER_BAR_HEIGHT))
+            .into()
+    } else {
+        foreground_row.into()
+    };
+
+    container(body)
+        .width(Length::Fill)
+        .height(Length::Fixed(PLAYER_BAR_HEIGHT))
+        .style(style::glass_panel(palette, 20.0))
+        .into()
 }
 
 const TIME_LABEL_W: f32 = 42.0;

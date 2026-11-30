@@ -13,8 +13,9 @@ use senritsu_auth_helper::CredentialVault;
 use senritsu_core::{
     AccountProfile, AccountSubscription, AppConfig, AudioQuality, AudioStream, AuthState,
     CollectionDetail, HomeFeed, HomeSection, I18n, Language, LibraryData, LyricLine, Lyrics,
-    PlaybackState, PlaylistPrivacy, PlaylistSummary, PremiumMode, QualityFallbackReason,
-    RepeatMode, Rgb, SearchFilter, SearchResults, StreamTier, ThemeId, ThemePalette, Track,
+    PlaybackEffect, PlaybackState, PlaylistPrivacy, PlaylistSummary, PremiumMode,
+    QualityFallbackReason, RepeatMode, Rgb, SearchFilter, SearchResults, StreamTier, ThemeId,
+    ThemePalette, Track, VisualizerMode,
 };
 use senritsu_desktop::{DiscordPresence, MediaCommand, MediaControlsBridge};
 use senritsu_innertube::client::MAX_CONTINUATION_PAGES;
@@ -205,12 +206,15 @@ pub enum Message {
     SetTheme(ThemeId),
     ToggleAdaptiveAccent(bool),
     ToggleAnimeAtmosphere(bool),
+    ToggleLyricsReading(bool),
+    SetVisualizerMode(VisualizerMode),
     SetAudioQuality(AudioQuality),
     SetPremiumMode(PremiumMode),
     SetOutputDevice(String),
     ToggleEq(bool),
     SetEqBand(usize, f32),
     ResetEq,
+    SetPlaybackEffect(PlaybackEffect),
     ToggleDiscordRpc(bool),
     ToggleMediaControls(bool),
 
@@ -221,17 +225,22 @@ pub enum Message {
     SubscriptionDetected(AccountSubscription),
     SignOut,
 
-    // GitHub Releases Auto-Updater
+    // GitHub Releases Auto-Updater & Support
     CheckForUpdates,
     UpdateCheckCompleted(UpdateState),
     StartUpdateDownload,
     UpdateDownloadEvent(DownloadProgress),
     DismissUpdateBanner,
+    OpenSupportUrl,
 
     // Event-driven AudioEngine status sync (zero idle full-window rebuilds)
     EngineStatusChanged,
     // Low-frequency sync ONLY for OS media keys and active synced lyrics highlighting
     PeriodicSync,
+
+    // Deferred Windows SMTC initialization via real Win32 HWND after window creation
+    WindowOpened(iced::window::Id),
+    WindowHwndResolved(Option<isize>),
 }
 
 #[derive(Clone)]
@@ -343,6 +352,7 @@ pub struct SenritsuApp {
     pub audio: AudioEngine,
     pub media_controls: MediaControlsBridge,
     pub discord: DiscordPresence,
+    window_hwnd_queried: bool,
 }
 
 impl SenritsuApp {
@@ -381,8 +391,15 @@ impl SenritsuApp {
         let audio = AudioEngine::spawn(
             config.volume,
             config.eq.clone(),
+            config.playback_effect,
+            config.visualizer_mode.is_enabled(),
             config.output_device.clone(),
         );
+        // On Windows, souvlaki requires a real Win32 HWND which only exists after the iced
+        // window is opened. Start disabled on Windows and lazily initialize via `WindowOpened`.
+        #[cfg(target_os = "windows")]
+        let media_controls = MediaControlsBridge::disabled();
+        #[cfg(not(target_os = "windows"))]
         let media_controls = MediaControlsBridge::new(None);
         let discord = DiscordPresence::spawn(config.discord_rpc_enabled);
         let output_devices = list_output_devices();
@@ -465,6 +482,7 @@ impl SenritsuApp {
             audio,
             media_controls,
             discord,
+            window_hwnd_queried: !cfg!(target_os = "windows"),
         };
 
         let seed_cover_task = app.fetch_covers_for_tracks(&app.queue.clone());
@@ -499,6 +517,14 @@ impl SenritsuApp {
                 Message::ExploreLoaded,
             ),
         ];
+
+        #[cfg(target_os = "windows")]
+        {
+            startup_tasks.push(iced::window::oldest().then(|id_opt| match id_opt {
+                Some(id) => Task::done(Message::WindowOpened(id)),
+                None => Task::none(),
+            }));
+        }
 
         if is_signed_in {
             if let Some(avatar_url) = app
@@ -628,16 +654,22 @@ impl SenritsuApp {
             watch_engine_status,
         );
 
+        let mut subs = vec![engine_sub];
+
+        if !self.window_hwnd_queried {
+            subs.push(iced::window::open_events().map(Message::WindowOpened));
+        }
+
         let needs_periodic = self.config.media_controls_enabled
             || (self.page == Page::Lyrics && self.playback.is_playing);
 
         if needs_periodic {
-            let periodic = iced::time::every(Duration::from_millis(500))
-                .map(|_| Message::PeriodicSync);
-            Subscription::batch([engine_sub, periodic])
-        } else {
-            engine_sub
+            subs.push(
+                iced::time::every(Duration::from_millis(500)).map(|_| Message::PeriodicSync),
+            );
         }
+
+        Subscription::batch(subs)
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -1233,14 +1265,11 @@ impl SenritsuApp {
                         synced: false,
                         source: Some("Senritsu".into()),
                         lines: vec![
-                            LyricLine {
-                                start_ms: None,
-                                text: format!("♪ {} — {}", t.title, t.artists_display()),
-                            },
-                            LyricLine {
-                                start_ms: None,
-                                text: self.i18n.t("lyrics.unavailable").to_string(),
-                            },
+                            LyricLine::new(
+                                None,
+                                format!("♪ {} — {}", t.title, t.artists_display()),
+                            ),
+                            LyricLine::new(None, self.i18n.t("lyrics.unavailable").to_string()),
                         ],
                     })
                 });
@@ -1778,6 +1807,18 @@ impl SenritsuApp {
                 let _ = self.config.save();
                 Task::none()
             }
+            Message::ToggleLyricsReading(flag) => {
+                self.config.show_lyrics_reading = flag;
+                self.last_active_lyric_index = None;
+                let _ = self.config.save();
+                Task::none()
+            }
+            Message::SetVisualizerMode(mode) => {
+                self.config.visualizer_mode = mode;
+                self.audio.set_visualizer_enabled(mode.is_enabled());
+                let _ = self.config.save();
+                Task::none()
+            }
             Message::SetAudioQuality(quality) => {
                 self.config.audio_quality = quality;
                 let _ = self.config.save();
@@ -1841,6 +1882,12 @@ impl SenritsuApp {
                 let _ = self.config.save();
                 Task::none()
             }
+            Message::SetPlaybackEffect(effect) => {
+                self.config.playback_effect = effect;
+                self.audio.set_effect(effect);
+                let _ = self.config.save();
+                Task::none()
+            }
             Message::ToggleDiscordRpc(flag) => {
                 self.config.discord_rpc_enabled = flag;
                 self.discord.set_enabled(flag);
@@ -1859,6 +1906,45 @@ impl SenritsuApp {
             Message::ToggleMediaControls(flag) => {
                 self.config.media_controls_enabled = flag;
                 let _ = self.config.save();
+                Task::none()
+            }
+            Message::WindowOpened(id) => {
+                if self.window_hwnd_queried || self.media_controls.is_initialized() {
+                    return Task::none();
+                }
+                self.window_hwnd_queried = true;
+                iced::window::run(id, |window| {
+                    use iced::window::raw_window_handle::RawWindowHandle;
+                    match window.window_handle() {
+                        Ok(handle) => match handle.as_raw() {
+                            RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+                            _ => None,
+                        },
+                        Err(_) => None,
+                    }
+                })
+                .map(Message::WindowHwndResolved)
+            }
+            Message::WindowHwndResolved(hwnd_opt) => {
+                if let Some(raw_hwnd) = hwnd_opt
+                    && raw_hwnd != 0
+                {
+                    self.media_controls
+                        .init_with_hwnd(raw_hwnd as *mut std::ffi::c_void);
+                    if self.config.media_controls_enabled
+                        && self.media_controls.is_initialized()
+                        && let Some(track) = &self.playback.current_track
+                    {
+                        self.media_controls.update_metadata(track);
+                        let pos = Duration::from_secs_f64(self.audio.clock().position_secs());
+                        self.media_controls
+                            .update_playback(self.playback.is_playing, pos);
+                    }
+                } else {
+                    tracing::warn!(
+                        "Could not resolve Win32 HWND for SMTC; media controls will remain disabled"
+                    );
+                }
                 Task::none()
             }
 
@@ -2042,6 +2128,10 @@ impl SenritsuApp {
                 self.update_banner_dismissed = true;
                 Task::none()
             }
+            Message::OpenSupportUrl => {
+                open_external_url("https://kreosus.com/egehansimarikk");
+                Task::none()
+            }
 
             Message::EngineStatusChanged => {
                 let snap = self.audio.snapshot();
@@ -2189,8 +2279,11 @@ impl SenritsuApp {
                             && self.last_active_lyric_index != Some(idx)
                         {
                             self.last_active_lyric_index = Some(idx);
-                            let total = lyrics.lines.len().saturating_sub(1).max(1) as f32;
-                            let ratio = (idx as f32 / total).clamp(0.0, 1.0);
+                            let ratio = views::lyrics::lyric_scroll_ratio(
+                                lyrics,
+                                idx,
+                                self.config.show_lyrics_reading,
+                            );
                             scroll_task = iced::widget::operation::snap_to(
                                 views::lyrics::lyrics_scroll_id(),
                                 RelativeOffset { x: 0.0, y: ratio },
@@ -2895,6 +2988,26 @@ impl SenritsuApp {
             stack![backdrop, foreground, toast_layer, update_banner_layer].into()
         }
     }
+}
+
+fn open_external_url(url: &str) {
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "windows")]
+        let res = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+
+        #[cfg(target_os = "macos")]
+        let res = std::process::Command::new("open").arg(&url).spawn();
+
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let res = std::process::Command::new("xdg-open").arg(&url).spawn();
+
+        if let Err(err) = res {
+            warn!(%err, %url, "Failed to open external URL in default browser");
+        }
+    });
 }
 
 fn deterministic_track_accent(video_id: &str) -> Rgb {
