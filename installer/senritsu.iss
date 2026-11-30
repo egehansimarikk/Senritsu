@@ -8,6 +8,7 @@
 #define AppName "Senritsu"
 #define AppPublisher "Egehan Şımarık"
 #define AppURL "https://github.com/egehansimarikk/Senritsu"
+#define AppUserModelId "com.egehansimarikk.senritsu"
 #define AppExeName "senritsu.exe"
 #define AuthExeName "senritsu-auth.exe"
 #define YtDlpExeName "yt-dlp.exe"
@@ -88,9 +89,9 @@ Type: files; Name: "{app}\{#YtDlpExeName}"
 Type: dirifempty; Name: "{app}"
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\senritsu.ico"; Comment: "{cm:AppDescription}"
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\senritsu.ico"; Comment: "{cm:AppDescription}"; AppUserModelID: "{#AppUserModelId}"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\senritsu.ico"; Comment: "{cm:AppDescription}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\senritsu.ico"; Comment: "{cm:AppDescription}"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

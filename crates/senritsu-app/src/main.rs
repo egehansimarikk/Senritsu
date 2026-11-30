@@ -75,6 +75,27 @@ fn install_panic_hook() {
     }));
 }
 
+#[cfg(target_os = "windows")]
+fn set_windows_app_user_model_id() {
+    const APP_USER_MODEL_ID: &str = "com.egehansimarikk.senritsu";
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+    }
+
+    let wide: Vec<u16> = APP_USER_MODEL_ID
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let hr = unsafe { SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()) };
+    if hr != 0 {
+        tracing::warn!(
+            hresult = format_args!("0x{:08X}", hr as u32),
+            "SetCurrentProcessExplicitAppUserModelID failed"
+        );
+    }
+}
+
 fn main() -> iced::Result {
     install_panic_hook();
 
@@ -83,6 +104,9 @@ fn main() -> iced::Result {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+
+    #[cfg(target_os = "windows")]
+    set_windows_app_user_model_id();
 
     let icon_rgba = brand::generate_window_icon_rgba(64);
     let icon = window::icon::from_rgba(icon_rgba, 64, 64).ok();

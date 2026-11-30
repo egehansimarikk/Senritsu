@@ -250,6 +250,7 @@ pub enum Message {
     YtDlpStatusLoaded(YtDlpStatus),
     UpdateYtDlp,
     YtDlpUpdateCompleted(Result<YtDlpStatus, String>),
+    OutputDevicesLoaded(Vec<OutputDeviceInfo>),
 }
 
 #[derive(Clone)]
@@ -414,7 +415,9 @@ impl SenritsuApp {
         #[cfg(not(target_os = "windows"))]
         let media_controls = MediaControlsBridge::new(None);
         let discord = DiscordPresence::spawn(config.discord_rpc_enabled);
-        let output_devices = list_output_devices();
+        // Defer OS audio output device enumeration (WASAPI / PipeWire) to a background task
+        // so first-window rendering is never blocked during startup.
+        let output_devices = Vec::new();
 
         let seed_tracks = showcase_seed_tracks();
         let home_feed = HomeFeed {
@@ -514,6 +517,14 @@ impl SenritsuApp {
                 Message::UpdateCheckCompleted,
             ),
             Task::perform(detect_ytdlp_status(), Message::YtDlpStatusLoaded),
+            Task::perform(
+                async {
+                    tokio::task::spawn_blocking(list_output_devices)
+                        .await
+                        .unwrap_or_default()
+                },
+                Message::OutputDevicesLoaded,
+            ),
             Task::perform(
                 async move {
                     client_home
@@ -727,26 +738,39 @@ impl SenritsuApp {
                 Task::none()
             }
             Message::OpenSettings => {
-                self.output_devices = list_output_devices();
                 self.settings_open = true;
                 self.sync_subscription_from_innertube();
+                let mut tasks = vec![Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(list_output_devices)
+                            .await
+                            .unwrap_or_default()
+                    },
+                    Message::OutputDevicesLoaded,
+                )];
                 if self.innertube.is_authenticated()
                     && self.subscription == AccountSubscription::Unknown
                 {
                     let client_sub = self.innertube.clone();
-                    return Task::perform(
+                    tasks.push(Task::perform(
                         async move { client_sub.fetch_account_subscription().await },
                         Message::SubscriptionDetected,
-                    );
+                    ));
                 }
-                Task::none()
+                Task::batch(tasks)
             }
             Message::OpenSettingsTab(tab) => {
                 self.settings_tab = tab;
-                self.output_devices = list_output_devices();
                 self.settings_open = true;
                 self.sync_subscription_from_innertube();
-                Task::none()
+                Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(list_output_devices)
+                            .await
+                            .unwrap_or_default()
+                    },
+                    Message::OutputDevicesLoaded,
+                )
             }
             Message::CloseSettings => {
                 self.settings_open = false;
@@ -755,7 +779,14 @@ impl SenritsuApp {
             Message::SelectSettingsTab(tab) => {
                 self.settings_tab = tab;
                 if tab == SettingsTab::Audio {
-                    self.output_devices = list_output_devices();
+                    return Task::perform(
+                        async {
+                            tokio::task::spawn_blocking(list_output_devices)
+                                .await
+                                .unwrap_or_default()
+                        },
+                        Message::OutputDevicesLoaded,
+                    );
                 }
                 Task::none()
             }
@@ -2008,6 +2039,10 @@ impl SenritsuApp {
                         Task::none()
                     }
                 }
+            }
+            Message::OutputDevicesLoaded(devices) => {
+                self.output_devices = devices;
+                Task::none()
             }
 
             // One-Shot Isolated Login WebView Flow
