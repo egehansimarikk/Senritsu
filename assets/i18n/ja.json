@@ -201,5 +201,6 @@
   "settings.eq_preset_placeholder": "プリセット名 (例: Sony WH-1000XM5)...",
   "settings.eq_save_preset": "保存",
   "settings.eq_autoeq_imported": "AutoEQ プロファイルを読み込みました",
-  "settings.eq_preset_saved": "EQ プリセットを保存しました"
+  "settings.eq_preset_saved": "EQ プリセットを保存しました",
+  "mini_player.expand": "通常表示に戻る"
 }

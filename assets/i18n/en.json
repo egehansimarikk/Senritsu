@@ -201,5 +201,6 @@
   "settings.eq_preset_placeholder": "Preset name (e.g. Sony WH-1000XM5)...",
   "settings.eq_save_preset": "Save Preset",
   "settings.eq_autoeq_imported": "AutoEQ profile imported",
-  "settings.eq_preset_saved": "EQ preset saved"
+  "settings.eq_preset_saved": "EQ preset saved",
+  "mini_player.expand": "Return to Full View"
 }

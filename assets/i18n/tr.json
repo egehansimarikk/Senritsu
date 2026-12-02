@@ -201,5 +201,6 @@
   "settings.eq_preset_placeholder": "Ön ayar adı (örn. Sony WH-1000XM5)...",
   "settings.eq_save_preset": "Kaydet",
   "settings.eq_autoeq_imported": "AutoEQ profili içe aktarıldı",
-  "settings.eq_preset_saved": "EQ ön ayarı kaydedildi"
+  "settings.eq_preset_saved": "EQ ön ayarı kaydedildi",
+  "mini_player.expand": "Tam Görünüme Dön"
 }

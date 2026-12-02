@@ -231,6 +231,10 @@ pub enum Message {
     DeleteEqPreset(usize),
     ToggleMute,
     ToggleMiniPlayer,
+    MiniPlayerWindowReady {
+        id: iced::window::Id,
+        current_size: Size,
+    },
     ToggleWindowVisible,
     FocusSearchShortcut,
     ToggleDiscordRpc(bool),
@@ -371,6 +375,7 @@ pub struct SenritsuApp {
     pub cover_cache: CoverCache,
     pub eq_preset_name_input: String,
     pub mini_player: bool,
+    saved_window_size: Option<Size>,
     window_minimized: bool,
     pre_mute_volume: f32,
     crossfade_triggered_gen: u64,
@@ -518,6 +523,7 @@ impl SenritsuApp {
             cover_cache: CoverCache::new(),
             eq_preset_name_input: String::new(),
             mini_player: false,
+            saved_window_size: None,
             window_minimized: false,
             pre_mute_volume,
             crossfade_triggered_gen: 0,
@@ -2134,34 +2140,54 @@ impl SenritsuApp {
                 Task::none()
             }
             Message::ToggleMiniPlayer => {
-                self.mini_player = !self.mini_player;
-                if self.mini_player {
+                if !self.mini_player {
+                    // Entering Mini-Player: capture current window size first so we can restore it on exit
+                    self.mini_player = true;
                     self.settings_open = false;
                     self.playlist_modal = None;
+                    return iced::window::oldest().then(|id_opt| match id_opt {
+                        Some(id) => iced::window::size(id).map(move |current_size| {
+                            Message::MiniPlayerWindowReady { id, current_size }
+                        }),
+                        None => Task::none(),
+                    });
                 }
-                let entering_mini = self.mini_player;
+
+                // Exiting Mini-Player: restore default min_size and previous window size
+                self.mini_player = false;
+                let restore_size = self
+                    .saved_window_size
+                    .filter(|s| s.width >= 940.0 && s.height >= 620.0)
+                    .unwrap_or(Size::new(1220.0, 800.0));
                 iced::window::oldest().then(move |id_opt| match id_opt {
-                    Some(id) => {
-                        if entering_mini {
-                            Task::batch([
-                                iced::window::set_min_size(id, Some(Size::new(360.0, 110.0))),
-                                iced::window::resize(
-                                    id,
-                                    Size::new(
-                                        views::mini_player::MINI_PLAYER_WIDTH,
-                                        views::mini_player::MINI_PLAYER_HEIGHT,
-                                    ),
-                                ),
-                            ])
-                        } else {
-                            Task::batch([
-                                iced::window::set_min_size(id, Some(Size::new(940.0, 620.0))),
-                                iced::window::resize(id, Size::new(1280.0, 820.0)),
-                            ])
-                        }
-                    }
+                    Some(id) => Task::batch([
+                        iced::window::set_mode(id, iced::window::Mode::Windowed),
+                        iced::window::set_min_size(id, Some(Size::new(940.0, 620.0))),
+                        iced::window::resize(id, restore_size),
+                    ]),
                     None => Task::none(),
                 })
+            }
+            Message::MiniPlayerWindowReady { id, current_size } => {
+                if !self.mini_player {
+                    return Task::none();
+                }
+                if current_size.width >= 940.0 && current_size.height >= 620.0 {
+                    self.saved_window_size = Some(current_size);
+                }
+                // Unmaximize & leave fullscreen BEFORE lowering min_size and resizing (KDE Wayland)
+                Task::batch([
+                    iced::window::maximize(id, false),
+                    iced::window::set_mode(id, iced::window::Mode::Windowed),
+                    iced::window::set_min_size(id, Some(Size::new(420.0, 110.0))),
+                    iced::window::resize(
+                        id,
+                        Size::new(
+                            views::mini_player::MINI_PLAYER_WIDTH,
+                            views::mini_player::MINI_PLAYER_HEIGHT,
+                        ),
+                    ),
+                ])
             }
             Message::ToggleWindowVisible => {
                 self.window_minimized = !self.window_minimized;
