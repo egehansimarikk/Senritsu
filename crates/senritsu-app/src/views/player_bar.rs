@@ -194,17 +194,45 @@ pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Mess
         }
     };
 
+    let is_muted = app.playback.volume <= 0.001;
     let right_controls = column![
-        container(text(codec_label).size(10).color(style::rgb(palette.accent)))
-            .padding([3, 8])
-            .style(style::accent_badge(palette)),
         row![
-            icon(Icon::Volume, 16.0, style::rgb(palette.text_secondary)),
+            container(text(codec_label).size(10).color(style::rgb(palette.accent)))
+                .padding([3, 8])
+                .style(style::accent_badge(palette)),
+            button(icon(
+                Icon::Minimize2,
+                13.0,
+                style::rgb(palette.text_secondary),
+            ))
+            .padding([4, 7])
+            .style(style::pill_button(palette, false))
+            .on_press(Message::ToggleMiniPlayer),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        row![
+            button(icon(
+                if is_muted {
+                    Icon::VolumeMute
+                } else {
+                    Icon::Volume
+                },
+                16.0,
+                if is_muted {
+                    style::rgb(palette.accent)
+                } else {
+                    style::rgb(palette.text_secondary)
+                },
+            ))
+            .padding([4, 6])
+            .style(style::pill_button(palette, is_muted))
+            .on_press(Message::ToggleMute),
             slider(0.0..=1.0, app.playback.volume, Message::VolumeChanged)
                 .step(0.01_f32)
                 .width(105),
         ]
-        .spacing(8)
+        .spacing(6)
         .align_y(Alignment::Center),
     ]
     .spacing(6)

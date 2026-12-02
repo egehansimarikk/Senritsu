@@ -192,5 +192,14 @@
   "settings.ytdlp.hint": "Senritsu veri klasöründe otomatik yönetilir. Akış çözümleme hatası yaşarsanız buradan güncelleyebilirsiniz.",
   "home.ytdlp_missing.title": "yt-dlp Bulunamadı — Ses Akışı Devre Dışı",
   "home.ytdlp_missing.desc": "Şarkı oynatabilmek için yt-dlp gereklidir. Tek tıkla doğrudan Senritsu uygulama klasörüne indirebilirsiniz.",
-  "home.ytdlp_missing.download_btn": "yt-dlp İndir"
+  "home.ytdlp_missing.download_btn": "yt-dlp İndir",
+  "settings.crossfade": "Kesintisiz Geçiş & Crossfade",
+  "settings.crossfade_gapless": "Kesintisiz",
+  "effect.speed_ratio": "Hız / Perde Oranı",
+  "settings.eq_import_autoeq": "AutoEQ (.txt) İçe Aktar",
+  "settings.section.eq_presets": "Özel EQ Ön Ayarları",
+  "settings.eq_preset_placeholder": "Ön ayar adı (örn. Sony WH-1000XM5)...",
+  "settings.eq_save_preset": "Kaydet",
+  "settings.eq_autoeq_imported": "AutoEQ profili içe aktarıldı",
+  "settings.eq_preset_saved": "EQ ön ayarı kaydedildi"
 }

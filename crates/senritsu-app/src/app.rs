@@ -5,19 +5,21 @@ use crate::updater::{self, DownloadProgress, InstallKind, UpdateState};
 use crate::views;
 use iced::widget::scrollable::{AbsoluteOffset, RelativeOffset};
 use iced::widget::{Id, button, canvas, column, container, progress_bar, row, space, stack, text};
-use iced::{Alignment, Color, Element, Length, Subscription, Task, Theme};
+use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, Theme, keyboard};
 use senritsu_audio::{
     AudioClock, AudioEngine, EngineStatus, HttpStreamSpec, OutputDeviceInfo, list_output_devices,
 };
 use senritsu_auth_helper::CredentialVault;
 use senritsu_core::{
     AccountProfile, AccountSubscription, AppConfig, AudioQuality, AudioStream, AuthState,
-    CollectionDetail, HomeFeed, HomeSection, I18n, Language, LibraryData, LyricLine, Lyrics,
-    PlaybackEffect, PlaybackState, PlaylistPrivacy, PlaylistSummary, PremiumMode,
+    CollectionDetail, EqPreset, HomeFeed, HomeSection, I18n, Language, LibraryData, LyricLine,
+    Lyrics, PlaybackEffect, PlaybackState, PlaylistPrivacy, PlaylistSummary, PremiumMode,
     QualityFallbackReason, RepeatMode, Rgb, SearchFilter, SearchResults, StreamTier, ThemeId,
-    ThemePalette, Track, VisualizerMode,
+    ThemePalette, Track, VisualizerMode, parse_autoeq_txt,
 };
-use senritsu_desktop::{DiscordPresence, MediaCommand, MediaControlsBridge};
+use senritsu_desktop::{
+    DiscordPresence, MediaCommand, MediaControlsBridge, TrayBridge, TrayCommand,
+};
 use senritsu_innertube::client::MAX_CONTINUATION_PAGES;
 use senritsu_innertube::{
     AuthCookies, InnerTubeClient, YtDlpSource, YtDlpStatus, detect_ytdlp_status,
@@ -219,6 +221,18 @@ pub enum Message {
     SetEqBand(usize, f32),
     ResetEq,
     SetPlaybackEffect(PlaybackEffect),
+    SetEffectSpeed(f32),
+    SetCrossfadeSecs(u8),
+    ImportAutoEqFile,
+    AutoEqFilePicked(Result<Option<(String, String)>, String>),
+    EqPresetNameChanged(String),
+    SaveEqPreset,
+    ApplyEqPreset(usize),
+    DeleteEqPreset(usize),
+    ToggleMute,
+    ToggleMiniPlayer,
+    ToggleWindowVisible,
+    FocusSearchShortcut,
     ToggleDiscordRpc(bool),
     ToggleMediaControls(bool),
 
@@ -353,7 +367,13 @@ pub struct SenritsuApp {
     pub lyrics: Option<Lyrics>,
     last_active_lyric_index: Option<usize>,
     pub adaptive_accent: Option<Rgb>,
+    adaptive_accent_target: Option<Rgb>,
     pub cover_cache: CoverCache,
+    pub eq_preset_name_input: String,
+    pub mini_player: bool,
+    window_minimized: bool,
+    pre_mute_volume: f32,
+    crossfade_triggered_gen: u64,
 
     pub output_devices: Vec<OutputDeviceInfo>,
     pub install_kind: InstallKind,
@@ -366,6 +386,7 @@ pub struct SenritsuApp {
     pub audio: AudioEngine,
     pub media_controls: MediaControlsBridge,
     pub discord: DiscordPresence,
+    pub tray: TrayBridge,
     window_hwnd_queried: bool,
 }
 
@@ -406,6 +427,8 @@ impl SenritsuApp {
             config.volume,
             config.eq.clone(),
             config.playback_effect,
+            config.effect_speed,
+            config.crossfade_secs,
             config.visualizer_mode.is_enabled(),
             config.output_device.clone(),
         );
@@ -416,6 +439,7 @@ impl SenritsuApp {
         #[cfg(not(target_os = "windows"))]
         let media_controls = MediaControlsBridge::new(None);
         let discord = DiscordPresence::spawn(config.discord_rpc_enabled);
+        let tray = TrayBridge::spawn();
         // Defer OS audio output device enumeration (WASAPI / PipeWire) to a background task
         // so first-window rendering is never blocked during startup.
         let output_devices = Vec::new();
@@ -437,6 +461,7 @@ impl SenritsuApp {
         let initial_subscription = innertube.detected_subscription();
         let install_kind = InstallKind::detect();
 
+        let pre_mute_volume = playback.volume.max(0.5);
         let mut app = Self {
             config,
             i18n,
@@ -489,7 +514,13 @@ impl SenritsuApp {
             lyrics: None,
             last_active_lyric_index: None,
             adaptive_accent: None,
+            adaptive_accent_target: None,
             cover_cache: CoverCache::new(),
+            eq_preset_name_input: String::new(),
+            mini_player: false,
+            window_minimized: false,
+            pre_mute_volume,
+            crossfade_triggered_gen: 0,
             output_devices,
             install_kind,
             update_state: UpdateState::Checking,
@@ -501,8 +532,13 @@ impl SenritsuApp {
             audio,
             media_controls,
             discord,
+            tray,
             window_hwnd_queried: !cfg!(target_os = "windows"),
         };
+
+        if let Some(dir) = app.cover_cache.disk_dir() {
+            tokio::task::spawn_blocking(move || cover_cache::prune_disk_cache(dir));
+        }
 
         let seed_cover_task = app.fetch_covers_for_tracks(&app.queue.clone());
         let client_home = innertube.clone();
@@ -682,19 +718,46 @@ impl SenritsuApp {
             watch_engine_status,
         );
 
-        let mut subs = vec![engine_sub];
+        let mut subs = vec![
+            engine_sub,
+            iced::time::every(Duration::from_millis(250)).map(|_| Message::PeriodicSync),
+            iced::event::listen_with(|event, status, _window_id| {
+                if status != iced::event::Status::Ignored {
+                    return None;
+                }
+                if let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key, modifiers, ..
+                }) = event
+                {
+                    if modifiers.command() {
+                        if let keyboard::Key::Character(ref ch) = key
+                            && ch.eq_ignore_ascii_case("f")
+                        {
+                            return Some(Message::FocusSearchShortcut);
+                        }
+                        return None;
+                    }
+                    if modifiers.is_empty() {
+                        match key {
+                            keyboard::Key::Named(keyboard::key::Named::Space) => {
+                                return Some(Message::TogglePlayPause);
+                            }
+                            keyboard::Key::Character(ref ch) if ch.eq_ignore_ascii_case("m") => {
+                                return Some(Message::ToggleMute);
+                            }
+                            keyboard::Key::Character(ref ch) if ch.eq_ignore_ascii_case("l") => {
+                                return Some(Message::Navigate(Page::Lyrics));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                None
+            }),
+        ];
 
         if !self.window_hwnd_queried {
             subs.push(iced::window::open_events().map(Message::WindowOpened));
-        }
-
-        let needs_periodic = self.config.media_controls_enabled
-            || (self.page == Page::Lyrics && self.playback.is_playing);
-
-        if needs_periodic {
-            subs.push(
-                iced::time::every(Duration::from_millis(500)).map(|_| Message::PeriodicSync),
-            );
         }
 
         Subscription::batch(subs)
@@ -1044,7 +1107,21 @@ impl SenritsuApp {
                 }
             }
             Message::CoverLoaded { url, bytes } => {
-                self.cover_cache.finish_fetch(url, bytes);
+                self.cover_cache.finish_fetch(url.clone(), bytes);
+                if self
+                    .playback
+                    .current_track
+                    .as_ref()
+                    .and_then(CoverCache::track_cover_url)
+                    .as_deref()
+                    == Some(url.as_str())
+                    && let Some(dominant) = self.cover_cache.get_accent(&url)
+                {
+                    self.adaptive_accent_target = Some(dominant);
+                    if self.adaptive_accent.is_none() {
+                        self.adaptive_accent = Some(dominant);
+                    }
+                }
                 Task::none()
             }
 
@@ -1939,9 +2016,186 @@ impl SenritsuApp {
             }
             Message::SetPlaybackEffect(effect) => {
                 self.config.playback_effect = effect;
+                self.config.effect_speed = effect.speed_ratio() as f32;
                 self.audio.set_effect(effect);
+                self.audio.set_effect_speed(self.config.effect_speed);
                 let _ = self.config.save();
                 Task::none()
+            }
+            Message::SetEffectSpeed(speed) => {
+                let clamped = speed.clamp(0.75, 1.35);
+                self.config.effect_speed = clamped;
+                self.audio.set_effect_speed(clamped);
+                let _ = self.config.save();
+                Task::none()
+            }
+            Message::SetCrossfadeSecs(secs) => {
+                let clamped = secs.min(8);
+                self.config.crossfade_secs = clamped;
+                self.audio.set_crossfade_secs(clamped);
+                let _ = self.config.save();
+                Task::none()
+            }
+            Message::ImportAutoEqFile => Task::perform(
+                async {
+                    tokio::task::spawn_blocking(pick_autoeq_txt_file)
+                        .await
+                        .map_err(|e| format!("Dosya seçici hatası: {e}"))?
+                },
+                Message::AutoEqFilePicked,
+            ),
+            Message::AutoEqFilePicked(res) => match res {
+                Ok(Some((file_name, contents))) => match parse_autoeq_txt(&contents) {
+                    Ok(parsed) => {
+                        self.config.eq.enabled = true;
+                        for (band, gain) in self
+                            .config
+                            .eq
+                            .bands
+                            .iter_mut()
+                            .zip(parsed.bands_db.iter())
+                        {
+                            band.gain_db = *gain;
+                        }
+                        self.audio.set_eq(self.config.eq.clone());
+                        if self.eq_preset_name_input.trim().is_empty() {
+                            self.eq_preset_name_input = file_name
+                                .trim_end_matches(".txt")
+                                .trim_end_matches(".TXT")
+                                .to_string();
+                        }
+                        let _ = self.config.save();
+                        self.show_toast(format!(
+                            "{}: {file_name}",
+                            self.i18n.t("settings.eq_autoeq_imported")
+                        ))
+                    }
+                    Err(err) => self.show_toast(format!(
+                        "{}: {err}",
+                        self.i18n.t("status.error_prefix")
+                    )),
+                },
+                Ok(None) => Task::none(),
+                Err(err) => self.show_toast(format!(
+                    "{}: {err}",
+                    self.i18n.t("status.error_prefix")
+                )),
+            },
+            Message::EqPresetNameChanged(name) => {
+                self.eq_preset_name_input = name;
+                Task::none()
+            }
+            Message::SaveEqPreset => {
+                let name = self.eq_preset_name_input.trim().to_string();
+                if name.is_empty() {
+                    return Task::none();
+                }
+                let bands_db = std::array::from_fn(|i| self.config.eq.bands[i].gain_db);
+                if let Some(existing) = self.config.eq_presets.iter_mut().find(|p| p.name == name) {
+                    existing.bands_db = bands_db;
+                } else {
+                    self.config.eq_presets.push(EqPreset {
+                        name: name.clone(),
+                        bands_db,
+                    });
+                }
+                self.eq_preset_name_input.clear();
+                let _ = self.config.save();
+                self.show_toast(format!("{}: {name}", self.i18n.t("settings.eq_preset_saved")))
+            }
+            Message::ApplyEqPreset(idx) => {
+                if let Some(preset) = self.config.eq_presets.get(idx).cloned() {
+                    self.config.eq.enabled = true;
+                    for (band, gain) in self.config.eq.bands.iter_mut().zip(preset.bands_db.iter()) {
+                        band.gain_db = *gain;
+                    }
+                    self.audio.set_eq(self.config.eq.clone());
+                    let _ = self.config.save();
+                }
+                Task::none()
+            }
+            Message::DeleteEqPreset(idx) => {
+                if idx < self.config.eq_presets.len() {
+                    self.config.eq_presets.remove(idx);
+                    let _ = self.config.save();
+                }
+                Task::none()
+            }
+            Message::ToggleMute => {
+                if self.playback.volume > 0.001 {
+                    self.pre_mute_volume = self.playback.volume;
+                    self.playback.volume = 0.0;
+                } else {
+                    self.playback.volume = self.pre_mute_volume.clamp(0.15, 1.0);
+                }
+                self.config.volume = self.playback.volume;
+                self.audio.set_volume(self.playback.volume);
+                let _ = self.config.save();
+                Task::none()
+            }
+            Message::ToggleMiniPlayer => {
+                self.mini_player = !self.mini_player;
+                if self.mini_player {
+                    self.settings_open = false;
+                    self.playlist_modal = None;
+                }
+                let entering_mini = self.mini_player;
+                iced::window::oldest().then(move |id_opt| match id_opt {
+                    Some(id) => {
+                        if entering_mini {
+                            Task::batch([
+                                iced::window::set_min_size(id, Some(Size::new(360.0, 110.0))),
+                                iced::window::resize(
+                                    id,
+                                    Size::new(
+                                        views::mini_player::MINI_PLAYER_WIDTH,
+                                        views::mini_player::MINI_PLAYER_HEIGHT,
+                                    ),
+                                ),
+                            ])
+                        } else {
+                            Task::batch([
+                                iced::window::set_min_size(id, Some(Size::new(940.0, 620.0))),
+                                iced::window::resize(id, Size::new(1280.0, 820.0)),
+                            ])
+                        }
+                    }
+                    None => Task::none(),
+                })
+            }
+            Message::ToggleWindowVisible => {
+                self.window_minimized = !self.window_minimized;
+                let minimize = self.window_minimized;
+                iced::window::oldest().then(move |id_opt| match id_opt {
+                    Some(id) => {
+                        if minimize {
+                            iced::window::minimize(id, true)
+                        } else {
+                            Task::batch([
+                                iced::window::minimize(id, false),
+                                iced::window::gain_focus(id),
+                            ])
+                        }
+                    }
+                    None => Task::none(),
+                })
+            }
+            Message::FocusSearchShortcut => {
+                self.settings_open = false;
+                self.playlist_modal = None;
+                let restore_task = if self.mini_player {
+                    self.update(Message::ToggleMiniPlayer)
+                } else {
+                    Task::none()
+                };
+                if self.page != Page::CollectionDetail {
+                    self.previous_page = self.page;
+                }
+                self.page = Page::Search;
+                Task::batch([
+                    restore_task,
+                    iced::widget::operation::focus(views::search::search_input_id()),
+                ])
             }
             Message::ToggleDiscordRpc(flag) => {
                 self.config.discord_rpc_enabled = flag;
@@ -2372,6 +2626,67 @@ impl SenritsuApp {
 
             Message::PeriodicSync => {
                 self.sync_subscription_from_innertube();
+
+                // Smoothly interpolate adaptive cover accent color for ambient glow & FFT visualizer
+                if self.config.adaptive_album_accent
+                    && let Some(target) = self.adaptive_accent_target
+                {
+                    let next = match self.adaptive_accent {
+                        Some(cur) => Rgb::lerp(cur, target, 0.28),
+                        None => target,
+                    };
+                    self.adaptive_accent = Some(next);
+                }
+
+                // Poll OS System Tray actions
+                for cmd in self.tray.poll_commands() {
+                    match cmd {
+                        TrayCommand::PlayPause => return self.update(Message::TogglePlayPause),
+                        TrayCommand::Next => return self.update(Message::NextTrack),
+                        TrayCommand::ToggleMiniPlayer => {
+                            return self.update(Message::ToggleMiniPlayer);
+                        }
+                        TrayCommand::ToggleShowHide => {
+                            return self.update(Message::ToggleWindowVisible);
+                        }
+                        TrayCommand::Quit => return iced::exit(),
+                    }
+                }
+
+                // Smooth Crossfade early handoff when crossfade_secs > 0
+                if self.config.crossfade_secs > 0
+                    && self.playback.is_playing
+                    && self.crossfade_triggered_gen != self.active_engine_generation
+                {
+                    let clock = self.audio.clock();
+                    let dur_secs = clock.duration_secs();
+                    let pos_secs = clock.position_secs();
+                    let xfade = self.config.crossfade_secs as f64;
+                    let handoff_lead = (xfade * 0.5).max(0.5);
+                    if dur_secs > xfade + 3.0
+                        && pos_secs > 2.0
+                        && (dur_secs - pos_secs) <= handoff_lead
+                    {
+                        let has_next = match self.playback.repeat {
+                            RepeatMode::One | RepeatMode::All => true,
+                            RepeatMode::Off => self.queue_index + 1 < self.queue.len(),
+                        };
+                        if has_next {
+                            self.crossfade_triggered_gen = self.active_engine_generation;
+                            return match self.playback.repeat {
+                                RepeatMode::One => {
+                                    if let Some(track) = self.playback.current_track.clone() {
+                                        self.start_track_playback(track)
+                                    } else {
+                                        Task::none()
+                                    }
+                                }
+                                _ => self.update(Message::NextTrack),
+                            };
+                        }
+                    }
+                }
+
                 // Keep synced lyrics position fresh & auto-scroll active line while Lyrics page is open
                 let mut scroll_task = Task::none();
                 if self.page == Page::Lyrics && self.playback.is_playing {
@@ -2772,11 +3087,16 @@ impl SenritsuApp {
         self.playback.quality_notice = None;
         self.last_active_lyric_index = None;
 
-        // Apply adaptive accent color hint immediately
-        self.adaptive_accent = track
-            .accent_hint
-            .map(|[r, g, b]| Rgb::new(r, g, b))
+        // Apply adaptive accent color target from decoded cover art (or track hint/fallback)
+        let target_accent = self
+            .cover_cache
+            .get_accent_for_track(&track)
+            .or_else(|| track.accent_hint.map(|[r, g, b]| Rgb::new(r, g, b)))
             .or_else(|| Some(deterministic_track_accent(&track.video_id)));
+        self.adaptive_accent_target = target_accent;
+        if self.adaptive_accent.is_none() {
+            self.adaptive_accent = target_accent;
+        }
 
         let client_lyrics = self.innertube.clone();
         let quality = self.config.audio_quality;
@@ -2844,6 +3164,10 @@ impl SenritsuApp {
 
     pub fn view(&self) -> Element<'_, Message> {
         let palette = self.active_palette();
+
+        if self.mini_player {
+            return views::mini_player::view(self, palette);
+        }
 
         let backdrop = canvas(views::backdrop::AmbientBackdrop {
             palette,
@@ -3180,4 +3504,60 @@ fn showcase_seed_tracks() -> Vec<Track> {
             set_video_id: None,
         },
     ]
+}
+
+/// Opens a native OS file dialog to select an AutoEQ `.txt` profile and returns
+/// `(file_name, contents)` without adding heavy GUI dialog dependencies.
+fn pick_autoeq_txt_file() -> Result<Option<(String, String)>, String> {
+    #[cfg(target_os = "windows")]
+    let path_str = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps_script = "Add-Type -AssemblyName System.Windows.Forms; \
+            $d = New-Object System.Windows.Forms.OpenFileDialog; \
+            $d.Filter = 'AutoEQ (*.txt)|*.txt|All files (*.*)|*.*'; \
+            $d.Title = 'Import AutoEQ Profile'; \
+            if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }";
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Dosya seçici açılamadı: {e}"))?;
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let path_str = {
+        let output = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--title=Import AutoEQ Profile",
+                "--file-filter=AutoEQ (*.txt) | *.txt",
+            ])
+            .output()
+            .or_else(|_| {
+                std::process::Command::new("kdialog")
+                    .args(["--getopenfilename", ".", "*.txt|AutoEQ Profile (*.txt)"])
+                    .output()
+            })
+            .map_err(|e| format!("Dosya seçici (zenity/kdialog) bulunamadı: {e}"))?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    };
+
+    if path_str.is_empty() {
+        return Ok(None);
+    }
+
+    let path = std::path::PathBuf::from(&path_str);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("autoeq.txt")
+        .to_string();
+    let contents =
+        std::fs::read_to_string(&path).map_err(|e| format!("AutoEQ dosyası okunamadı: {e}"))?;
+    Ok(Some((file_name, contents)))
 }

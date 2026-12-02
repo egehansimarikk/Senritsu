@@ -9,4 +9,8 @@ description = "Cross-platform OS media controls (Linux MPRIS2 D-Bus / Windows SM
 senritsu-core.workspace = true
 souvlaki.workspace = true
 discord-rich-presence.workspace = true
+tray-icon.workspace = true
 tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk.workspace = true

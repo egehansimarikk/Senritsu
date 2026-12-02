@@ -17,6 +17,7 @@ senritsu-auth-helper = { workspace = true, default-features = false }
 senritsu-audio.workspace = true
 senritsu-desktop.workspace = true
 iced.workspace = true
+image.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

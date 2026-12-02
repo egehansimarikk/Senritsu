@@ -192,5 +192,14 @@
   "settings.ytdlp.hint": "Managed automatically in Senritsu's data directory. Update if YouTube Music streams fail to resolve.",
   "home.ytdlp_missing.title": "yt-dlp Not Found — Audio Playback Disabled",
   "home.ytdlp_missing.desc": "yt-dlp is required to resolve YouTube Music audio streams. Click below to download it automatically into Senritsu's data folder.",
-  "home.ytdlp_missing.download_btn": "Download yt-dlp"
+  "home.ytdlp_missing.download_btn": "Download yt-dlp",
+  "settings.crossfade": "Gapless & Crossfade",
+  "settings.crossfade_gapless": "Gapless",
+  "effect.speed_ratio": "Speed / Pitch Ratio",
+  "settings.eq_import_autoeq": "Import AutoEQ (.txt)",
+  "settings.section.eq_presets": "Custom EQ Presets",
+  "settings.eq_preset_placeholder": "Preset name (e.g. Sony WH-1000XM5)...",
+  "settings.eq_save_preset": "Save Preset",
+  "settings.eq_autoeq_imported": "AutoEQ profile imported",
+  "settings.eq_preset_saved": "EQ preset saved"
 }

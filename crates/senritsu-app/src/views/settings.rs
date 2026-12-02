@@ -4,7 +4,7 @@ use crate::style;
 use crate::updater::{self, UpdateState};
 use iced::widget::{
     button, column, container, image, opaque, pick_list, progress_bar, row, rule, scrollable,
-    slider, space, svg, text, toggler,
+    slider, space, svg, text, text_input, toggler,
 };
 use iced::{Alignment, Color, ContentFit, Element, Length};
 use senritsu_core::{
@@ -344,6 +344,30 @@ fn view_audio<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Me
         text(app.i18n.t("settings.premium_quality_note"))
             .size(11)
             .color(style::rgb(palette.text_secondary)),
+        rule::horizontal(1),
+        row![
+            text(app.i18n.t("settings.crossfade"))
+                .size(13)
+                .color(style::rgb(palette.text_primary))
+                .width(Length::Fill),
+            slider(
+                0.0..=8.0,
+                app.config.crossfade_secs as f32,
+                |v| Message::SetCrossfadeSecs(v.round() as u8),
+            )
+            .step(1.0_f32)
+            .width(150),
+            text(if app.config.crossfade_secs == 0 {
+                app.i18n.t("settings.crossfade_gapless").to_string()
+            } else {
+                format!("{}s", app.config.crossfade_secs)
+            })
+            .size(12)
+            .color(style::rgb(palette.accent))
+            .width(72),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
     ]
     .spacing(12);
 
@@ -503,7 +527,7 @@ fn view_equalizer<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a
         );
     }
 
-    let effects_dsp_col = column![
+    let mut effects_dsp_col = column![
         text(app.i18n.t("effect.subtitle"))
             .size(12)
             .color(style::rgb(palette.text_secondary)),
@@ -511,19 +535,103 @@ fn view_equalizer<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a
     ]
     .spacing(10);
 
+    if app.config.playback_effect != PlaybackEffect::Normal {
+        effects_dsp_col = effects_dsp_col.push(
+            row![
+                text(app.i18n.t("effect.speed_ratio"))
+                    .size(12)
+                    .color(style::rgb(palette.text_secondary))
+                    .width(150),
+                slider(
+                    0.75..=1.35,
+                    app.config.effect_speed,
+                    Message::SetEffectSpeed,
+                )
+                .step(0.01_f32)
+                .width(Length::Fill),
+                text(format!("{:.2}x", app.config.effect_speed))
+                    .size(12)
+                    .color(style::rgb(palette.accent))
+                    .width(52),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        );
+    }
+
     let controls_row = row![
         text(app.i18n.t("settings.eq_enabled"))
             .size(13)
             .color(style::rgb(palette.text_primary))
             .width(Length::Fill),
+        button(
+            row![
+                icon(Icon::Upload, 13.0, style::rgb(palette.text_primary)),
+                text(app.i18n.t("settings.eq_import_autoeq")).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([7, 12])
+        .style(style::pill_button(palette, false))
+        .on_press(Message::ImportAutoEqFile),
         button(text(app.i18n.t("settings.eq_reset")).size(12))
             .padding([7, 14])
             .style(style::pill_button(palette, false))
             .on_press(Message::ResetEq),
         toggler(app.config.eq.enabled).on_toggle(Message::ToggleEq),
     ]
-    .spacing(12)
+    .spacing(10)
     .align_y(Alignment::Center);
+
+    let preset_save_row = row![
+        text_input(
+            app.i18n.t("settings.eq_preset_placeholder"),
+            &app.eq_preset_name_input,
+        )
+        .on_input(Message::EqPresetNameChanged)
+        .on_submit(Message::SaveEqPreset)
+        .padding([7, 12])
+        .size(12)
+        .style(style::search_input(palette))
+        .width(Length::Fill),
+        button(
+            row![
+                icon(Icon::Save, 13.0, Color::WHITE),
+                text(app.i18n.t("settings.eq_save_preset")).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([7, 14])
+        .style(style::primary_button(palette))
+        .on_press(Message::SaveEqPreset),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+
+    let mut presets_col = column![preset_save_row].spacing(10);
+    if !app.config.eq_presets.is_empty() {
+        let mut preset_list = column![].spacing(6);
+        for (idx, preset) in app.config.eq_presets.iter().enumerate() {
+            preset_list = preset_list.push(
+                row![
+                    button(text(preset.name.as_str()).size(12))
+                        .width(Length::Fill)
+                        .padding([6, 12])
+                        .style(style::pill_button(palette, false))
+                        .on_press(Message::ApplyEqPreset(idx)),
+                    button(icon(Icon::Trash, 13.0, style::rgb(palette.text_secondary)))
+                        .padding([6, 8])
+                        .style(style::pill_button(palette, false))
+                        .on_press(Message::DeleteEqPreset(idx)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        presets_col = presets_col.push(preset_list);
+    }
 
     let mut eq_bands_col = column![].spacing(10);
     for (idx, band) in app.config.eq.bands.iter().enumerate() {
@@ -561,6 +669,7 @@ fn view_equalizer<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a
             palette,
         ),
         settings_card(app.i18n.t("settings.section.eq_status"), controls_row, palette),
+        settings_card(app.i18n.t("settings.section.eq_presets"), presets_col, palette),
         settings_card(app.i18n.t("settings.section.eq_bands"), eq_bands_col, palette),
     ]
     .spacing(14)

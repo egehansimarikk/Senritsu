@@ -52,6 +52,16 @@ fn default_true() -> bool {
     true
 }
 
+fn default_effect_speed() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EqPreset {
+    pub name: String,
+    pub bands_db: [f32; 10],
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub language: Language,
@@ -70,7 +80,14 @@ pub struct AppConfig {
     pub output_device: Option<String>,
     pub eq: EqSettings,
     #[serde(default)]
+    pub eq_presets: Vec<EqPreset>,
+    #[serde(default)]
     pub playback_effect: PlaybackEffect,
+    #[serde(default = "default_effect_speed")]
+    pub effect_speed: f32,
+    /// Crossfade duration in seconds (`0` = gapless instant handoff, `1..=8` = smooth crossfade).
+    #[serde(default)]
+    pub crossfade_secs: u8,
     pub discord_rpc_enabled: bool,
     pub media_controls_enabled: bool,
 }
@@ -89,7 +106,10 @@ impl Default for AppConfig {
             premium_mode: PremiumMode::Auto,
             output_device: None,
             eq: EqSettings::default(),
+            eq_presets: Vec::new(),
             playback_effect: PlaybackEffect::Normal,
+            effect_speed: 1.0,
+            crossfade_secs: 0,
             discord_rpc_enabled: true,
             media_controls_enabled: true,
         }

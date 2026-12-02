@@ -51,6 +51,8 @@ iced = { version = "0.14", features = ["wgpu", "tokio", "svg", "image", "canvas"
 # Desktop Integration
 souvlaki = "0.8"
 discord-rich-presence = "0.2"
+tray-icon = { version = "0.25", default-features = false, features = ["libappindicator"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 
 # Isolated One-Shot Login WebView (ONLY used by senritsu-auth-helper binary)
 # Linux: native GTK + WebKitGTK (webkit2gtk-4.1)

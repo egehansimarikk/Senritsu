@@ -123,6 +123,8 @@ pub struct AudioEngine {
     duration_ms: Arc<AtomicU64>,
     rms_bits: Arc<AtomicU32>,
     effect_atomic: Arc<AtomicU8>,
+    speed_ratio_bits: Arc<AtomicU32>,
+    crossfade_secs: Arc<AtomicU8>,
     visualizer: Arc<VisualizerBuffer>,
     status: Arc<Mutex<EngineStatus>>,
     status_version: Arc<AtomicU64>,
@@ -138,6 +140,8 @@ impl AudioEngine {
         initial_volume: f32,
         initial_eq: EqSettings,
         initial_effect: PlaybackEffect,
+        initial_effect_speed: f32,
+        initial_crossfade_secs: u8,
         initial_visualizer_enabled: bool,
         initial_device: Option<String>,
     ) -> Self {
@@ -147,6 +151,10 @@ impl AudioEngine {
         let duration_ms = Arc::new(AtomicU64::new(0));
         let rms_bits = Arc::new(AtomicU32::new(0));
         let effect_atomic = Arc::new(AtomicU8::new(initial_effect.to_u8()));
+        let speed_ratio_bits = Arc::new(AtomicU32::new(
+            initial_effect_speed.clamp(0.75, 1.35).to_bits(),
+        ));
+        let crossfade_secs = Arc::new(AtomicU8::new(initial_crossfade_secs.min(8)));
         let dsp_reset_atomic = Arc::new(AtomicBool::new(false));
         let visualizer = Arc::new(VisualizerBuffer::new(initial_visualizer_enabled));
         let status = Arc::new(Mutex::new(EngineStatus::Idle));
@@ -162,6 +170,8 @@ impl AudioEngine {
         let dur_c = Arc::clone(&duration_ms);
         let rms_c = Arc::clone(&rms_bits);
         let eff_c = Arc::clone(&effect_atomic);
+        let spd_c = Arc::clone(&speed_ratio_bits);
+        let xfade_c = Arc::clone(&crossfade_secs);
         let rst_c = Arc::clone(&dsp_reset_atomic);
         let vis_c = Arc::clone(&visualizer);
         let status_c = Arc::clone(&status);
@@ -183,6 +193,8 @@ impl AudioEngine {
                     dur_c,
                     rms_c,
                     eff_c,
+                    spd_c,
+                    xfade_c,
                     rst_c,
                     vis_c,
                     status_c,
@@ -201,6 +213,8 @@ impl AudioEngine {
             duration_ms,
             rms_bits,
             effect_atomic,
+            speed_ratio_bits,
+            crossfade_secs,
             visualizer,
             status,
             status_version,
@@ -328,6 +342,17 @@ impl AudioEngine {
     /// Lock-free instant playback DSP effect switch (`Normal`, `Nightcore`, `SlowedReverb`).
     pub fn set_effect(&self, effect: PlaybackEffect) {
         self.effect_atomic.store(effect.to_u8(), Ordering::Relaxed);
+    }
+
+    /// Lock-free custom speed/pitch ratio for Nightcore & Slowed+Reverb (`0.75x ..= 1.35x`).
+    pub fn set_effect_speed(&self, speed: f32) {
+        self.speed_ratio_bits
+            .store(speed.clamp(0.75, 1.35).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Lock-free crossfade duration in seconds (`0` = gapless, `1..=8` = smooth equal-power fade).
+    pub fn set_crossfade_secs(&self, secs: u8) {
+        self.crossfade_secs.store(secs.min(8), Ordering::Relaxed);
     }
 
     /// Enables or disables real-time FFT spectrum analysis (zero CPU overhead when disabled).
@@ -484,6 +509,8 @@ fn run_audio_worker(
     duration_ms: Arc<AtomicU64>,
     rms_bits: Arc<AtomicU32>,
     effect_atomic: Arc<AtomicU8>,
+    speed_ratio_bits: Arc<AtomicU32>,
+    crossfade_secs: Arc<AtomicU8>,
     dsp_reset_atomic: Arc<AtomicBool>,
     visualizer: Arc<VisualizerBuffer>,
     status: Arc<Mutex<EngineStatus>>,
@@ -571,9 +598,13 @@ fn run_audio_worker(
                         preferred_device.as_deref(),
                         decoder_sample_rate,
                         Arc::clone(&is_playing),
+                        Arc::clone(&position_ms),
+                        Arc::clone(&duration_ms),
                         Arc::clone(&dsp),
                         Arc::clone(&rms_bits),
                         Arc::clone(&effect_atomic),
+                        Arc::clone(&speed_ratio_bits),
+                        Arc::clone(&crossfade_secs),
                         Arc::clone(&dsp_reset_atomic),
                         Arc::clone(&visualizer),
                     ) {
@@ -678,9 +709,13 @@ fn run_audio_worker(
                             preferred_device.as_deref(),
                             decoder_sample_rate,
                             Arc::clone(&is_playing),
+                            Arc::clone(&position_ms),
+                            Arc::clone(&duration_ms),
                             Arc::clone(dsp),
                             Arc::clone(&rms_bits),
                             Arc::clone(&effect_atomic),
+                            Arc::clone(&speed_ratio_bits),
+                            Arc::clone(&crossfade_secs),
                             Arc::clone(&dsp_reset_atomic),
                             Arc::clone(&visualizer),
                         )
@@ -798,9 +833,13 @@ fn open_cpal_stream(
     preferred_device: Option<&str>,
     target_sample_rate: u32,
     is_playing: Arc<AtomicBool>,
+    position_ms: Arc<AtomicU64>,
+    duration_ms: Arc<AtomicU64>,
     dsp: Arc<Mutex<DspPipeline>>,
     rms_bits: Arc<AtomicU32>,
     effect_atomic: Arc<AtomicU8>,
+    speed_ratio_bits: Arc<AtomicU32>,
+    crossfade_secs: Arc<AtomicU8>,
     dsp_reset_atomic: Arc<AtomicBool>,
     visualizer: Arc<VisualizerBuffer>,
 ) -> Result<(cpal::Stream, ringbuf::HeapProd<f32>, u32), String> {
@@ -841,6 +880,16 @@ fn open_cpal_stream(
     let mut resampler = StereoResampler::new();
     let mut analyzer = SpectrumAnalyzer::new(actual_rate as f32);
 
+    // Smooth equal-power fade-in envelope on stream start (15ms micro de-click in gapless 0s mode,
+    // or half the configured crossfade window when crossfade > 0s).
+    let initial_xfade = crossfade_secs.load(Ordering::Relaxed) as f32;
+    let mut fade_in_pos: u64 = 0;
+    let mut fade_in_total: u64 = if initial_xfade > 0.0 {
+        ((actual_rate as f32 * initial_xfade * 0.5).round() as u64).max(1)
+    } else {
+        ((actual_rate as f32 * 0.015).round() as u64).max(1)
+    };
+
     let stream = device
         .build_output_stream(
             &build_cfg,
@@ -857,18 +906,44 @@ fn open_cpal_stream(
                 if dsp_reset_atomic.swap(false, Ordering::AcqRel) {
                     resampler.reset();
                     analyzer.reset();
+                    fade_in_pos = 0;
+                    fade_in_total = ((actual_rate as f32 * 0.015).round() as u64).max(1);
                     if let Ok(mut guard) = dsp.try_lock() {
                         guard.reset_state();
                     }
                 }
 
                 let effect = PlaybackEffect::from_u8(effect_atomic.load(Ordering::Relaxed));
+                let target_speed = if effect == PlaybackEffect::Normal {
+                    1.0_f64
+                } else {
+                    f32::from_bits(speed_ratio_bits.load(Ordering::Relaxed)).clamp(0.75, 1.35)
+                        as f64
+                };
+
+                // Equal-power fade-out gain near end-of-track when crossfade > 0s
+                let xfade_s = crossfade_secs.load(Ordering::Relaxed) as u64;
+                let fade_out_gain = if xfade_s > 0 {
+                    let dur_ms = duration_ms.load(Ordering::Relaxed);
+                    let pos_ms = position_ms.load(Ordering::Relaxed);
+                    let xfade_ms = xfade_s * 1000;
+                    if dur_ms > xfade_ms + 2000 && pos_ms < dur_ms {
+                        let rem_ms = dur_ms.saturating_sub(pos_ms);
+                        if rem_ms < xfade_ms {
+                            let t = (rem_ms as f32 / xfade_ms as f32).clamp(0.0, 1.0);
+                            (t * std::f32::consts::FRAC_PI_2).sin()
+                        } else {
+                            1.0
+                        }
+                    } else {
+                        1.0
+                    }
+                } else {
+                    1.0
+                };
 
                 if channels == 2 {
-                    // Signal chain: Resampling (Nightcore 1.20x / Slowed 0.84x / Normal 1.0x)
-                    // -> 10-Band Parametric EQ -> Stereo Room Reverb -> Master Volume -> Limiter
-                    // -> Lock-Free 32-Band FFT Spectrum Analyzer
-                    resampler.process_pull(data, effect.speed_ratio(), || {
+                    resampler.process_pull(data, target_speed, || {
                         let l = cons.try_pop()?;
                         let r = cons.try_pop().unwrap_or(l);
                         Some((l, r))
@@ -877,17 +952,43 @@ fn open_cpal_stream(
                         guard.process_interleaved_with_effect(data, effect);
                         rms_bits.store(guard.rms_level().to_bits(), Ordering::Relaxed);
                     }
+                    if fade_in_pos < fade_in_total || fade_out_gain < 0.999 {
+                        for frame in data.as_chunks_mut::<2>().0 {
+                            let in_gain = if fade_in_pos < fade_in_total {
+                                let t = fade_in_pos as f32 / fade_in_total as f32;
+                                fade_in_pos += 1;
+                                (t * std::f32::consts::FRAC_PI_2).sin()
+                            } else {
+                                1.0
+                            };
+                            let env = in_gain * fade_out_gain;
+                            frame[0] *= env;
+                            frame[1] *= env;
+                        }
+                    }
                     analyzer.push_interleaved(data, &visualizer);
                 } else {
                     let mut stereo = [0.0_f32; 2];
                     for frame in data.chunks_mut(channels) {
-                        resampler.process_pull(&mut stereo, effect.speed_ratio(), || {
+                        resampler.process_pull(&mut stereo, target_speed, || {
                             let l = cons.try_pop()?;
                             let r = cons.try_pop().unwrap_or(l);
                             Some((l, r))
                         });
                         if let Ok(mut guard) = dsp.try_lock() {
                             guard.process_interleaved_with_effect(&mut stereo, effect);
+                        }
+                        if fade_in_pos < fade_in_total || fade_out_gain < 0.999 {
+                            let in_gain = if fade_in_pos < fade_in_total {
+                                let t = fade_in_pos as f32 / fade_in_total as f32;
+                                fade_in_pos += 1;
+                                (t * std::f32::consts::FRAC_PI_2).sin()
+                            } else {
+                                1.0
+                            };
+                            let env = in_gain * fade_out_gain;
+                            stereo[0] *= env;
+                            stereo[1] *= env;
                         }
                         analyzer.push_interleaved(&stereo, &visualizer);
                         if let Some(ch0) = frame.first_mut() {

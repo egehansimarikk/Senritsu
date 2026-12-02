@@ -4,6 +4,7 @@ pub mod explore;
 pub mod home;
 pub mod library;
 pub mod lyrics;
+pub mod mini_player;
 pub mod player_bar;
 pub mod playlist_modals;
 pub mod search;

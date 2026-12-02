@@ -13,6 +13,8 @@ use tokio::sync::Semaphore;
 use tracing::debug;
 
 const MAX_MEMORY_ENTRIES: usize = 1024;
+const MAX_DISK_FILES: usize = 500;
+const MAX_DISK_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 const COVER_USER_AGENT: &str =
@@ -45,6 +47,7 @@ fn is_decodable_image_bytes(bytes: &[u8]) -> bool {
 
 struct CachedCover {
     handle: image::Handle,
+    accent: Option<Rgb>,
     last_used: u64,
 }
 
@@ -114,6 +117,15 @@ impl CoverCache {
         self.get(&url)
     }
 
+    pub fn get_accent(&self, url: &str) -> Option<Rgb> {
+        self.entries.get(url).and_then(|c| c.accent)
+    }
+
+    pub fn get_accent_for_track(&self, track: &Track) -> Option<Rgb> {
+        let url = Self::track_cover_url(track)?;
+        self.get_accent(&url)
+    }
+
     pub fn http_client(&self) -> reqwest::Client {
         self.http.clone()
     }
@@ -158,11 +170,13 @@ impl CoverCache {
         };
 
         self.clock = self.clock.wrapping_add(1);
+        let accent = extract_cover_dominant_color(&data);
         let handle = image::Handle::from_bytes(data);
         self.entries.insert(
             url,
             CachedCover {
                 handle,
+                accent,
                 last_used: self.clock,
             },
         );
@@ -199,6 +213,10 @@ pub async fn fetch_cover_bytes(
         && let Ok(bytes) = tokio::fs::read(path).await
         && is_decodable_image_bytes(&bytes)
     {
+        // Touch file mtime so true disk LRU retains recently viewed covers
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
         return Some(bytes);
     }
 
@@ -300,6 +318,62 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     hash
+}
+
+/// Extracts a vibrant dominant RGB accent color from encoded album cover bytes (JPEG/PNG/WebP/GIF).
+pub fn extract_cover_dominant_color(bytes: &[u8]) -> Option<Rgb> {
+    if !is_decodable_image_bytes(bytes) {
+        return None;
+    }
+    let img = ::image::load_from_memory(bytes).ok()?;
+    let small = img
+        .resize_exact(24, 24, ::image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    senritsu_core::theme::extract_dominant_accent(small.as_raw())
+}
+
+/// Enforces bounded disk LRU limits (`MAX_DISK_FILES` and `MAX_DISK_BYTES`) on the cover cache
+/// directory by evicting the least-recently-used `.img` files first.
+pub fn prune_disk_cache(dir: PathBuf) {
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("img") {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            let size = meta.len();
+            let modified = meta
+                .modified()
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            total_bytes = total_bytes.saturating_add(size);
+            files.push((path, size, modified));
+        }
+    }
+
+    if files.len() <= MAX_DISK_FILES && total_bytes <= MAX_DISK_BYTES {
+        return;
+    }
+
+    // Oldest first
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+    let mut remaining_files = files.len();
+    for (path, size, _) in files {
+        if remaining_files <= MAX_DISK_FILES && total_bytes <= MAX_DISK_BYTES {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            remaining_files = remaining_files.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(size);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -192,5 +192,14 @@
   "settings.ytdlp.hint": "Senritsu のデータディレクトリで自動管理されます。ストリーム解析に失敗する場合は更新してください。",
   "home.ytdlp_missing.title": "yt-dlp が見つかりません — 音声再生が無効です",
   "home.ytdlp_missing.desc": "YouTube Music の音声ストリームを再生するには yt-dlp が必要です。下のボタンから Senritsu のデータフォルダへ自動ダウンロードできます。",
-  "home.ytdlp_missing.download_btn": "yt-dlp をダウンロード"
+  "home.ytdlp_missing.download_btn": "yt-dlp をダウンロード",
+  "settings.crossfade": "ギャップレス＆クロスフェード",
+  "settings.crossfade_gapless": "ギャップレス",
+  "effect.speed_ratio": "速度 / ピッチ倍率",
+  "settings.eq_import_autoeq": "AutoEQ (.txt) インポート",
+  "settings.section.eq_presets": "カスタム EQ プリセット",
+  "settings.eq_preset_placeholder": "プリセット名 (例: Sony WH-1000XM5)...",
+  "settings.eq_save_preset": "保存",
+  "settings.eq_autoeq_imported": "AutoEQ プロファイルを読み込みました",
+  "settings.eq_preset_saved": "EQ プリセットを保存しました"
 }

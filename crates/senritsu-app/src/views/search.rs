@@ -3,13 +3,18 @@ use crate::cover_cache::cover_thumbnail;
 use crate::icons::{Icon, icon};
 use crate::style;
 use crate::views::home::track_card_with_message;
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Id, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 use senritsu_core::{SearchFilter, SearchResultItem, ThemePalette, Track};
 use std::sync::Arc;
 
+pub fn search_input_id() -> Id {
+    Id::new("senritsu_search_input")
+}
+
 pub fn view<'a>(app: &'a SenritsuApp, palette: ThemePalette) -> Element<'a, Message> {
     let input = text_input(app.i18n.t("search.placeholder"), &app.search_query)
+        .id(search_input_id())
         .on_input(Message::SearchQueryChanged)
         .on_submit(Message::SubmitSearch)
         .padding([12, 16])

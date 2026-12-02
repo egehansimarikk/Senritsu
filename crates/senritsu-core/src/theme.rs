@@ -12,6 +12,16 @@ impl Rgb {
         Self { r, g, b }
     }
 
+    pub fn lerp(self, other: Rgb, t: f32) -> Rgb {
+        let t = t.clamp(0.0, 1.0);
+        let ch = |a: u8, b: u8| -> u8 {
+            ((a as f32) + ((b as f32) - (a as f32)) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        Rgb::new(ch(self.r, other.r), ch(self.g, other.g), ch(self.b, other.b))
+    }
+
     pub fn to_f32(self) -> [f32; 3] {
         [
             self.r as f32 / 255.0,
