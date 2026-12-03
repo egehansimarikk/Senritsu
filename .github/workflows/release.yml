@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.1). Leave empty to derive from Cargo.toml."
+        description: "Release tag (e.g. v0.1.2). Leave empty to derive from Cargo.toml."
         required: false
         type: string
 
@@ -76,6 +76,8 @@ jobs:
             libxkbcommon-dev \
             libssl-dev \
             libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            libxdo-dev \
             libwebkit2gtk-4.1-dev \
             libdbus-1-dev \
             rpm
@@ -281,23 +283,21 @@ jobs:
             ## Senritsu (旋律) ${{ steps.meta.outputs.tag }}
 
             ### What's New
-            - **Real-Time Playback Effects (DSP):** Added pure-Rust `Normal`, `Nightcore (1.20x)`, and `Slowed + Reverb (0.84x)` real-time audio DSP modes under **Settings → 10-Band Equalizer**.
-            - **Reactive Audio Visualizer (32-Band FFT):** Added a lock-free, GPU-accelerated `Spectrum Bars` and `Ambient Wave` visualizer behind the Player Bar and inside the Lyrics view, with zero idle GPU/CPU usage.
-            - **Dual-Layer Karaoke Lyrics (Romaji & Cyrillic):** Automatic offline Latin reading subtitles beneath Japanese (Hiragana/Katakana → Modified Hepburn Romaji) and Cyrillic (Russian/Slavic) lyric lines, with height-weighted auto-scroll and a Settings toggle.
-            - **Cross-Platform `yt-dlp` Manager:** Automatic `yt-dlp` download and version management in Senritsu's app data directory on both Windows and Linux, complete with a Settings status/update card, bundled Windows `yt-dlp.exe`, and a Home warning banner when missing.
-
-            ### Windows Stability & SMTC Improvements
-            - **Fixed Windows Startup Crash:** Deferred `souvlaki` SMTC initialization until the real Win32 `HWND` is available and wrapped initialization in panic-safe guards.
-            - **Windows 11 Media Card Identity:** Embedded `ProductName` / `FileDescription` / icon metadata via `winresource` and wired `SetCurrentProcessExplicitAppUserModelID("com.egehansimarikk.senritsu")` + matching Inno Setup shortcut `AppUserModelID` so Windows SMTC displays **Senritsu** instead of "Unknown app".
-            - **Silent Release Launch & Faster Startup:** Hid the background console window in Windows release builds (`windows_subsystem = "windows"`), moved blocking audio device enumeration off the startup path, and added a cross-platform `crash.log` panic hook.
+            - **Gapless Playback & Crossfade (0–8s):** Background next-track pre-buffering with configurable equal-power crossfade (`0s` = gapless with 15 ms de-click ramp, `1–8s` = smooth fade-out/fade-in handoff).
+            - **AutoEQ Import & DSP Fine-Tuning:** Import standard AutoEQ `.txt` profiles (`GraphicEQ` and `Preamp` + `Filter` Parametric EQ) directly into the 10-band equalizer, save/load/delete custom EQ presets, and fine-tune Nightcore / Slowed+Reverb speed & pitch (`0.75x – 1.35x`).
+            - **Compact Mini-Player & System Tray:** Shrink the window into a sleek `460×128` desktop strip (album art, clipped metadata + progress bar, mini 32-band FFT spectrum, transport controls, and Return to Full View button that restores your previous window size), plus a cross-platform System Tray icon (Play/Pause, Next, Mini-Player, Show/Hide, Quit).
+            - **Adaptive Cover Glow & Click-to-Seek Lyrics:** Smoothly interpolates the ambient backdrop glow and 32-band FFT visualizer to the dominant color extracted from the active album cover, plus click-to-seek on any synced LRC lyric line.
+            - **Disk LRU Cover Cache & Keyboard Shortcuts:** Bounded 500-file / 64 MB disk LRU cover cache alongside in-memory LRU, plus global shortcuts (`Space` Play/Pause, `Ctrl+F` Search focus, `M` Mute, `L` Lyrics).
+            - **Linux Polkit Updater Fix:** `pkexec` package installation now runs off the UI thread, waits cleanly for Polkit authentication and package installation to finish (keeping the app open if cancelled), and relaunches the updated binary detached via `setsid`.
 
             ---
             ### Yenilikler (Türkçe Özet)
-            - **Ses Efektleri (DSP):** Ekolayzır sekmesine gerçek zamanlı `Normal`, `Nightcore (1.20x)` ve `Slowed + Reverb (0.84x)` modları eklendi.
-            - **Görselleştirici (FFT Visualizer):** Alt oynatma çubuğu ve Şarkı Sözleri ekranı için 32-bant spektrum ve ambiyans dalga görselleştiricisi eklendi.
-            - **Çift Katmanlı Karaoke:** Japonca (Hepburn Romaji) ve Kiril alfabesi (Rusça/Ukraynaca) parçalar için otomatik Latin okunuş alt satırı eklendi.
-            - **Çapraz Platform `yt-dlp` Yöneticisi:** Windows ve Linux için uygulama veri dizininde otomatik `yt-dlp` indirme, sürüm takibi, Ayarlar durum kartı ve Ana Sayfa eksik ikili uyarı banner'ı eklendi.
-            - **Windows Kararlılık & SMTC İyileştirmeleri:** Gerçek Win32 `HWND` bağlaması ile SMTC başlangıç çökmesi çözüldü, release derlemesinde konsol penceresi gizlendi, `ProductName` / `AppUserModelID` tanımlandı ve çapraz platform `crash.log` panik yakalayıcısı eklendi.
+            - **Gapless Playback & Crossfade:** Kesintisiz parça geçişi (`pre-buffering`) ve 0–8 saniye aralığında yapılandırılabilir eşit güçlü (equal-power) crossfade eklendi.
+            - **AutoEQ İçe Aktarma & DSP İnce Ayarı:** `GraphicEQ` ve `Parametric EQ` `.txt` profillerini 10-bant ekolayzıra aktarma, özel EQ ön ayarları kaydetme ve Nightcore / Slowed+Reverb için `0.75x – 1.35x` canlı hız/perde kaydırıcısı eklendi.
+            - **Kompakt Mini-Player & Sistem Tepsisi:** `460×128` kompakt masaüstü şerit modu, önceki pencere boyutunu geri yükleme ve arka planda Oynat/Duraklat/Sonraki kontrolü sunan Sistem Tepsisi ikonu eklendi.
+            - **Dinamik Kapak Rengi (Adaptive Glow) & Click-to-Seek Sözler:** Albüm kapağından çıkarılan baskın renkle uyumlu arka plan/spektrum ambiyansı ve senkronize şarkı sözlerinde satıra tıklayarak zaman damgasına sarma eklendi.
+            - **Disk LRU Kapak Önbelleği & Klavye Kısayolları:** 500 dosya / 64 MB sınırlı disk kapak önbelleği ile `Space`, `Ctrl+F`, `M` ve `L` kısayolları eklendi.
+            - **Linux Polkit Güncelleme Düzeltmesi:** `pkexec` paket kurulumlarının tamamlanmasını bekleyen ve bağımsız yeniden başlatan güncelleyici akışı uygulandı.
           files: |
             release-assets/*.deb
             release-assets/*.rpm

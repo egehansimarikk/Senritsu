@@ -1,6 +1,6 @@
 ; Inno Setup Script for Senritsu (旋律) — Windows x64 MSVC
 #define AppName "Senritsu"
-#define AppVersion "0.1.1"
+#define AppVersion "0.1.2"
 #define AppPublisher "Senritsu Contributors"
 #define AppExeName "senritsu.exe"
 
